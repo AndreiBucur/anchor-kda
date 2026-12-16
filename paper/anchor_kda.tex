@@ -504,6 +504,9 @@ Combining a signed first-layer value residual with reference-anchored Log-$N$ qu
 
 Isolating the $v_0$ residual under three-seed matched-initialization training at 68M (200M tokens) confirms a $1.53\%$ in-range loss reduction over baseline KDA ($3/3$ seeds). Static signed gates retain $61.8\%$ of that gain and non-negative \texttt{half\_tanh} retains $74.4\%$, while signed $\tanh$ beats both \texttt{half\_tanh} at 200M and SATFormer's ReLU at 40M because KDA layers predominantly learn negative gate signs. Blocking the direct backward gradient removes the gain on all three seeds, and short branch switches confirm that gradient direction---not norm amplification---drives the improvement even late in training. Finally, symmetric projection fusion and exact scalar-factored QK-Norm MLA absorption eliminate eager decode overhead and sustain $2{,}830.4\text{ tok/s}$ batched ($B=16$) 16K serving of 164M AnchorKDA on an RTX~4090 ($5.14\times$ over eager) with $\le 2.77 \times 10^{-5}$ FP32 logit error. Scaling beyond 164M and evaluating long-context mid-trained retrieval remain open directions. Code and audit logs are available at \url{https://github.com/AndreiBucur/anchor-kda}.
 
+\paragraph{Use of AI Assistance.}
+AI coding and writing tools assisted with implementation scaffolding, test harnesses, and prose editing. The author directed the experimental design, takes full responsibility for all claims, and verified all reported numbers, unit tests, and references against primary sources and committed JSON logs.
+
 {\raggedright
 \small
 \begin{thebibliography}{22}
