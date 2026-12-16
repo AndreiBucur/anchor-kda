@@ -1,13 +1,14 @@
 # AnchorKDA: Gated Value Residuals and Reference-Anchored Log-N Scaling for Hybrid Linear Attention
 
 [![Paper (PDF)](https://img.shields.io/badge/Paper-PDF-b31b1b.svg)](paper/anchor_kda.pdf)
+[![3-Min Explainer](https://img.shields.io/badge/Explainer-3--Min%20Plain%20English-0284c7.svg)](EXPLAINER.md)
 [![Paper (LaTeX)](https://img.shields.io/badge/Paper-arXiv%20LaTeX-b31b1b.svg)](paper/anchor_kda.tex)
 [![Technical Report](https://img.shields.io/badge/Read-paper%2FREADME.md-059669.svg)](paper/README.md)
 [![Tests](https://img.shields.io/badge/Tests-pytest-2563eb.svg)](tests/)
 [![License: Apache-2.0](https://img.shields.io/badge/Code-Apache%202.0-blue.svg)](LICENSE)
 [![License: CC BY 4.0](https://img.shields.io/badge/Paper-CC%20BY%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by/4.0/)
 
-[KDA evidence review](paper/KDA_EVIDENCE.md) · [200M matched-init study](paper/RESULTS_200M.md) · [Research timeline and decisions](lab/TIMELINE.md) · [Prior work on value reuse and feedback](paper/FEEDBACK_PRIOR_WORK.md)
+[3-minute plain-English explainer](EXPLAINER.md) · [KDA evidence review](paper/KDA_EVIDENCE.md) · [200M matched-init study](paper/RESULTS_200M.md) · [Research timeline and decisions](lab/TIMELINE.md) · [Prior work on value reuse and feedback](paper/FEEDBACK_PRIOR_WORK.md)
 
 **`AnchorKDA`** (and its transfer variant **`AnchorGDN`**) is a **~25-line augmentation** (`+0.026%` to `+0.062%` parameters across `20M–164M` scale, `0` extra persistent state, `-0.3%` to `-1.2%` training throughput delta at `68M–164M`, native to `fla.ops.kda.chunk_kda` and `fla.ops.gated_delta_rule`) for local 3:1 hybrid linear-attention models:
 
