@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "anchor-kda"
+version = "0.1.0"
+description = "AnchorKDA: Gated Value Residuals and Reference-Anchored Log-N Scaling for Hybrid Linear Attention"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = [
+    "torch>=2.2",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "tiktoken>=0.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "matplotlib>=3.8",
+]
+paper = [
+    "matplotlib>=3.8",
+    "datasets>=2.18",
+    "einops>=0.7",
+]
+
+[tool.setuptools]
+py-modules = ["anchor_kda", "fast_decode"]
+packages = [
+    "bench",
+    "bench.tasks",
+    "rung1",
+    "rung1.baselines_2026",
+    "rung15",
+    "rung2_gpu",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,174 @@
+{
+  "chunkwise_speedup": [
+    {
+      "seq_len": 128,
+      "chunkwise_ms": 92.32,
+      "sequential_ms": 727.36,
+      "chunkwise_tok_per_s": 5545.8,
+      "sequential_tok_per_s": 703.9,
+      "speedup_x": 7.88
+    },
+    {
+      "seq_len": 256,
+      "chunkwise_ms": 156.68,
+      "sequential_ms": 1530.9,
+      "chunkwise_tok_per_s": 6535.6,
+      "sequential_tok_per_s": 668.9,
+      "speedup_x": 9.77
+    },
+    {
+      "seq_len": 512,
+      "chunkwise_ms": 338.42,
+      "sequential_ms": 3472.37,
+      "chunkwise_tok_per_s": 6051.7,
+      "sequential_tok_per_s": 589.8,
+      "speedup_x": 10.26
+    }
+  ],
+  "scaling_slopes": [
+    {
+      "scale": "S_~380K",
+      "model": "Transformer-2026",
+      "params": 463808,
+      "non_emb_params": 201664,
+      "steps": 90,
+      "tokens_seen": 184320,
+      "train_flops_giga": 295.502,
+      "train_wall_s": 5.65,
+      "val_bpb_L128": 2.8629,
+      "val_bpb_L384_ood": 2.6804
+    },
+    {
+      "scale": "S_~380K",
+      "model": "Gated-DeltaNet-2026",
+      "params": 485792,
+      "non_emb_params": 223648,
+      "steps": 90,
+      "tokens_seen": 184320,
+      "train_flops_giga": 256.396,
+      "train_wall_s": 18.68,
+      "val_bpb_L128": 2.7092,
+      "val_bpb_L384_ood": 2.5431
+    },
+    {
+      "scale": "S_~380K",
+      "model": "NEXUS-3-Pure",
+      "params": 484032,
+      "non_emb_params": 221888,
+      "steps": 90,
+      "tokens_seen": 184320,
+      "train_flops_giga": 254.45,
+      "train_wall_s": 19.85,
+      "val_bpb_L128": 2.6987,
+      "val_bpb_L384_ood": 2.5376
+    },
+    {
+      "scale": "S_~380K",
+      "model": "NEXUS-3-Hybrid-3:1",
+      "params": 478912,
+      "non_emb_params": 216768,
+      "steps": 90,
+      "tokens_seen": 184320,
+      "train_flops_giga": 264.642,
+      "train_wall_s": 16.2,
+      "val_bpb_L128": 2.6818,
+      "val_bpb_L384_ood": 2.5282
+    },
+    {
+      "scale": "M_~1.0M",
+      "model": "Transformer-2026",
+      "params": 1316736,
+      "non_emb_params": 792448,
+      "steps": 90,
+      "tokens_seen": 138240,
+      "train_flops_giga": 766.004,
+      "train_wall_s": 6.63,
+      "val_bpb_L128": 2.9177,
+      "val_bpb_L384_ood": 2.761
+    },
+    {
+      "scale": "M_~1.0M",
+      "model": "Gated-DeltaNet-2026",
+      "params": 1359392,
+      "non_emb_params": 835104,
+      "steps": 90,
+      "tokens_seen": 138240,
+      "train_flops_giga": 706.258,
+      "train_wall_s": 18.44,
+      "val_bpb_L128": 2.6687,
+      "val_bpb_L384_ood": 2.52
+    },
+    {
+      "scale": "M_~1.0M",
+      "model": "NEXUS-3-Pure",
+      "params": 1357120,
+      "non_emb_params": 832832,
+      "steps": 90,
+      "tokens_seen": 138240,
+      "train_flops_giga": 704.374,
+      "train_wall_s": 18.98,
+      "val_bpb_L128": 2.6499,
+      "val_bpb_L384_ood": 2.506
+    },
+    {
+      "scale": "M_~1.0M",
+      "model": "NEXUS-3-Hybrid-3:1",
+      "params": 1346896,
+      "non_emb_params": 822608,
+      "steps": 90,
+      "tokens_seen": 138240,
+      "train_flops_giga": 719.675,
+      "train_wall_s": 15.57,
+      "val_bpb_L128": 2.708,
+      "val_bpb_L384_ood": 2.5621
+    },
+    {
+      "scale": "L_~2.8M",
+      "model": "Transformer-2026",
+      "params": 3444288,
+      "non_emb_params": 2657856,
+      "steps": 75,
+      "tokens_seen": 76800,
+      "train_flops_giga": 1360.635,
+      "train_wall_s": 7.2,
+      "val_bpb_L128": 2.9558,
+      "val_bpb_L384_ood": 2.7693
+    },
+    {
+      "scale": "L_~2.8M",
+      "model": "Gated-DeltaNet-2026",
+      "params": 3582216,
+      "non_emb_params": 2795784,
+      "steps": 75,
+      "tokens_seen": 76800,
+      "train_flops_giga": 1305.284,
+      "train_wall_s": 22.39,
+      "val_bpb_L128": 2.7892,
+      "val_bpb_L384_ood": 2.6365
+    },
+    {
+      "scale": "L_~2.8M",
+      "model": "NEXUS-3-Pure",
+      "params": 3581712,
+      "non_emb_params": 2795280,
+      "steps": 75,
+      "tokens_seen": 76800,
+      "train_flops_giga": 1305.052,
+      "train_wall_s": 22.56,
+      "val_bpb_L128": 2.767,
+      "val_bpb_L384_ood": 2.6116
+    },
+    {
+      "scale": "L_~2.8M",
+      "model": "NEXUS-3-Hybrid-3:1",
+      "params": 3558680,
+      "non_emb_params": 2772248,
+      "steps": 75,
+      "tokens_seen": 76800,
+      "train_flops_giga": 1314.257,
+      "train_wall_s": 20.1,
+      "val_bpb_L128": 2.7731,
+      "val_bpb_L384_ood": 2.6237
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+# Does excess sensitivity to deletion grow during training?
+
+13 December 2026. Recorded while the confirmation replay was running, before reading its new accuracy and midpoint statistics. Aggregate loss effects are already known. Use the same [measurements](CHOICE_DESIGN.md) on the older screen panel at 40M and 200M training tokens. Exact exclusion of five training-archive matches leaves 91 windows. Both arms, ages and seeds use the same remaining windows. No pooling with the confirmation panel.
+
+Test whether the extra loss of top-one accuracy on deletion in full relative to blocked grows from 40M to 200M. Form a paired difference of differences within each training pair and document before resampling. Require a positive mean difference in each pair and a positive lower document bound on their mean. Also report intact accuracy, deletion cost and loss decomposition by age. These are repeated checkpoints of two pairs. A time contrast can describe these trajectories but cannot isolate training duration from the training schedule or data order.

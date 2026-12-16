@@ -1,0 +1,15 @@
+# Does ordinary adaptation explain less of the gain later in training?
+
+13 December 2026. Recorded before running the continuations. The [matched training control](REPAIR_PRACTICE.md) found that ordinary label training retained much of the gain under damage. A more trained model might leave less room for such gains. We test a later checkpoint and make no assumption that it has converged.
+
+## Matched trajectories
+
+Use all eight starts of the second repair group (4327, 4391, 4481, 4549, 4621, 4703, 4783 and 4861). Use its original 512 evaluation windows and previously scored step 240 as the reference. Reproduce the original initialization, batches, training history and held-out losses and accuracies, then continue the same optimizer and data generator through step 960. Hold the learning-rate multiplier at its step-240 floor of 0.25. Verify the step-240 match before continuing. This changes training time and exposure together. The starts and evaluation panel are known.
+
+At step 960 freeze each teacher and adapt only the remaining copy with the original 2,304-parameter matrix. Compare imitation under damage, true labels under damage and true labels with both inputs present. Apply each at both test settings. Keep the same first 64 teacher batches, optimizer and update count as the original fits. This fixes the adaptation examples across time, though they are older relative to the later model. Use the same previously reported step-240 counterparts. Skip gate-only fits. A removed site always means removal of the shared copy alone.
+
+## Decisions
+
+Average the two sites **within each start** before inference. Use equal Python and English weight and paired two-sided 95% Student intervals over the eight starts. Report both sites separately as diagnostics. A saving is baseline loss minus updated loss at identical access, in bits per target byte. The primary contrast is ordinary-adapter saving under damage at 240 minus its saving at 960. Require a positive lower bound and lower intact teacher loss (positive lower bound on 240 minus 960) for evidence that ordinary gains shrink with training. Negative savings mean harm. Do not interpret a ratio when the denominator is near zero or negative.
+
+Secondary comparisons at both ages include the label advantage over imitation under damage, the benefit of practicing under damage relative to ordinary adaptation, the latter advantage at intact evaluation, and their interaction (missing minus intact). For a specific benefit require positive lower bounds on both the benefit under damage and the interaction. For a useful repair also require a positive lower saving versus no update and an upper restored cost below 0.010. Record residual gaps, teacher divergence reductions and whether the original partial and full criteria hold for imitation. A reversal of the label advantage requires the two age-specific intervals to exclude zero in opposite directions. Report changes paired across ages, unadjusted intervals, per-start effects and leave-one-out ranges. No extrapolation to larger models, automatic repair or a general law of learning.

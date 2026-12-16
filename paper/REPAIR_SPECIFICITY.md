@@ -1,0 +1,9 @@
+# Does an update help especially when the other connection is missing?
+
+13 December 2026. Recorded after reviewing outcomes for the two replayed starts 3163 and 3229, before inspecting any fresh-start outcomes. In those two starts true-label training looked promising for prediction even when the missing site was restored. Keep the original [decision rules](REPAIR_DESIGN.md). Report this secondary check on the remaining six replayed starts and on all eight fresh starts, separately. No retraining or tuning.
+
+Define damaged saving as the unmodified model's loss with the other site removed minus the updated model's loss at that same access. Define restored saving analogously with both connections present. Their difference equals the reduction in the deletion cost of the missing input. A generic gain should help in both conditions. A positive difference means a larger improvement when the connection is absent.
+
+For teacher-trained and label-trained matrices report both savings, their difference, and the difference of these differences (teacher minus labels). Require positive lower 95% paired bounds for the difference and the damaged saving, plus the original intact tolerance, to describe a repair as preferentially helpful under damage. A positive difference alone can arise from harming the restored state. Give the same contrasts for gate training. To distinguish an improvement that survives restoration, report lower bounds on the restored saving for labels. Do not equate any of these measures with transfer of a specific fact.
+
+The comparison uses identical adapted weights in both modes. It cannot replace a further control that optimizes on intact inputs or establishes a compute-matched improvement over continuing full training. These paired intervals are exploratory and unadjusted.

@@ -1,0 +1,345 @@
+{
+  "device": "mps",
+  "config": {
+    "n_layers": 8,
+    "d_model": 128,
+    "n_heads": 4,
+    "d_k": 32,
+    "d_v": 32,
+    "bs": 8,
+    "L": 256,
+    "n_steps": 300
+  },
+  "results": [
+    {
+      "tag": "01_kimi_kda",
+      "label": "Kimi-KDA (Baseline)",
+      "steps": 300,
+      "params": 2287192,
+      "overrides": {
+        "use_kda_latch": false,
+        "use_novelty": false,
+        "use_v_resid": false,
+        "use_conv4": true,
+        "kda_chunk_size": 16
+      },
+      "train_wall_s": 193.8,
+      "tok_per_s": 3170.9,
+      "max_grad_norm": 6.68,
+      "bpb_256": 1.8264,
+      "bpb_1024": 2.0183,
+      "bpb_2048": 1.9813,
+      "state_kb_2048": 1147.0,
+      "curve": [
+        {
+          "step": 50,
+          "wall_s": 32.9,
+          "train_loss": 3.4493,
+          "bpb_256": 2.3827,
+          "bpb_1024": 2.5657
+        },
+        {
+          "step": 150,
+          "wall_s": 97.4,
+          "train_loss": 2.3707,
+          "bpb_256": 1.9953,
+          "bpb_1024": 2.1923
+        },
+        {
+          "step": 300,
+          "wall_s": 193.8,
+          "train_loss": 2.8481,
+          "bpb_256": 1.8264,
+          "bpb_1024": 2.0183
+        }
+      ]
+    },
+    {
+      "tag": "02_plus_latch",
+      "label": "+ Dual-K/Q Latch",
+      "steps": 300,
+      "params": 2308864,
+      "overrides": {
+        "use_kda_latch": true,
+        "use_novelty": false,
+        "use_v_resid": false,
+        "use_conv4": true,
+        "kda_chunk_size": 16
+      },
+      "train_wall_s": 248.7,
+      "tok_per_s": 2470.5,
+      "max_grad_norm": 7.33,
+      "bpb_256": 1.7975,
+      "bpb_1024": 2.0011,
+      "bpb_2048": 1.9612,
+      "state_kb_2048": 1156.0,
+      "curve": [
+        {
+          "step": 50,
+          "wall_s": 42.0,
+          "train_loss": 3.3989,
+          "bpb_256": 2.3366,
+          "bpb_1024": 2.5256
+        },
+        {
+          "step": 150,
+          "wall_s": 124.7,
+          "train_loss": 2.3341,
+          "bpb_256": 1.9588,
+          "bpb_1024": 2.1585
+        },
+        {
+          "step": 300,
+          "wall_s": 248.7,
+          "train_loss": 2.8107,
+          "bpb_256": 1.7975,
+          "bpb_1024": 2.0011
+        }
+      ]
+    },
+    {
+      "tag": "03_plus_novelty",
+      "label": "+ Latch + Novelty",
+      "steps": 300,
+      "params": 2308888,
+      "overrides": {
+        "use_kda_latch": true,
+        "use_novelty": true,
+        "use_v_resid": false,
+        "use_conv4": true,
+        "kda_chunk_size": 16
+      },
+      "train_wall_s": 250.0,
+      "tok_per_s": 2457.8,
+      "max_grad_norm": 7.33,
+      "bpb_256": 1.8035,
+      "bpb_1024": 2.0029,
+      "bpb_2048": 1.9637,
+      "state_kb_2048": 1156.0,
+      "curve": [
+        {
+          "step": 50,
+          "wall_s": 41.4,
+          "train_loss": 3.399,
+          "bpb_256": 2.3367,
+          "bpb_1024": 2.5256
+        },
+        {
+          "step": 150,
+          "wall_s": 124.2,
+          "train_loss": 2.3575,
+          "bpb_256": 1.9692,
+          "bpb_1024": 2.1783
+        },
+        {
+          "step": 300,
+          "wall_s": 250.0,
+          "train_loss": 2.8424,
+          "bpb_256": 1.8035,
+          "bpb_1024": 2.0029
+        }
+      ]
+    },
+    {
+      "tag": "04_full_nexus5_kda",
+      "label": "+ Latch + Novelty + v_0 (Full NEXUS-5-KDA)",
+      "steps": 300,
+      "params": 2308908,
+      "overrides": {
+        "use_kda_latch": true,
+        "use_novelty": true,
+        "use_v_resid": true,
+        "use_conv4": true,
+        "kda_chunk_size": 16
+      },
+      "train_wall_s": 250.4,
+      "tok_per_s": 2453.5,
+      "max_grad_norm": 7.32,
+      "bpb_256": 1.7939,
+      "bpb_1024": 1.9974,
+      "bpb_2048": 1.9489,
+      "state_kb_2048": 1156.0,
+      "curve": [
+        {
+          "step": 50,
+          "wall_s": 42.3,
+          "train_loss": 3.3819,
+          "bpb_256": 2.336,
+          "bpb_1024": 2.5153
+        },
+        {
+          "step": 150,
+          "wall_s": 126.5,
+          "train_loss": 2.3287,
+          "bpb_256": 1.9645,
+          "bpb_1024": 2.1643
+        },
+        {
+          "step": 300,
+          "wall_s": 250.4,
+          "train_loss": 2.8218,
+          "bpb_256": 1.7939,
+          "bpb_1024": 1.9974
+        }
+      ]
+    },
+    {
+      "tag": "05_kimi_plus_v0_only",
+      "label": "Control: Kimi-KDA + v_0 only",
+      "steps": 300,
+      "params": 2287212,
+      "overrides": {
+        "use_kda_latch": false,
+        "use_novelty": false,
+        "use_v_resid": true,
+        "use_conv4": true,
+        "kda_chunk_size": 16
+      },
+      "train_wall_s": 198.0,
+      "tok_per_s": 3102.5,
+      "max_grad_norm": 6.67,
+      "bpb_256": 1.8221,
+      "bpb_1024": 2.0169,
+      "bpb_2048": 1.9818,
+      "state_kb_2048": 1147.0,
+      "curve": [
+        {
+          "step": 50,
+          "wall_s": 33.2,
+          "train_loss": 3.4545,
+          "bpb_256": 2.3837,
+          "bpb_1024": 2.5671
+        },
+        {
+          "step": 150,
+          "wall_s": 99.1,
+          "train_loss": 2.3713,
+          "bpb_256": 2.0026,
+          "bpb_1024": 2.2028
+        },
+        {
+          "step": 300,
+          "wall_s": 198.0,
+          "train_loss": 2.8467,
+          "bpb_256": 1.8221,
+          "bpb_1024": 2.0169
+        }
+      ]
+    },
+    {
+      "tag": "06_no_conv4",
+      "label": "NEXUS-5-KDA (no conv4)",
+      "steps": 300,
+      "params": 2297388,
+      "overrides": {
+        "use_kda_latch": true,
+        "use_novelty": true,
+        "use_v_resid": true,
+        "use_conv4": false,
+        "kda_chunk_size": 16
+      },
+      "train_wall_s": 249.1,
+      "tok_per_s": 2466.2,
+      "max_grad_norm": 8.97,
+      "bpb_256": 1.8119,
+      "bpb_1024": 2.0053,
+      "bpb_2048": 1.9666,
+      "state_kb_2048": 1129.0,
+      "curve": [
+        {
+          "step": 50,
+          "wall_s": 41.5,
+          "train_loss": 3.3584,
+          "bpb_256": 2.3204,
+          "bpb_1024": 2.5052
+        },
+        {
+          "step": 150,
+          "wall_s": 123.8,
+          "train_loss": 2.3449,
+          "bpb_256": 1.9885,
+          "bpb_1024": 2.1851
+        },
+        {
+          "step": 300,
+          "wall_s": 249.1,
+          "train_loss": 2.7912,
+          "bpb_256": 1.8119,
+          "bpb_1024": 2.0053
+        }
+      ]
+    },
+    {
+      "tag": "07_chunk_size_64",
+      "label": "NEXUS-5-KDA (chunk_size=64, 50-step parity+speed)",
+      "steps": 50,
+      "params": 2308908,
+      "overrides": {
+        "use_kda_latch": true,
+        "use_novelty": true,
+        "use_v_resid": true,
+        "use_conv4": true,
+        "kda_chunk_size": 64
+      },
+      "train_wall_s": 71.0,
+      "tok_per_s": 1442.5,
+      "max_grad_norm": 7.32,
+      "bpb_256": 2.336,
+      "bpb_1024": 2.5153,
+      "bpb_2048": 2.4645,
+      "state_kb_2048": 1156.0,
+      "curve": [
+        {
+          "step": 50,
+          "wall_s": 71.0,
+          "train_loss": 3.3819,
+          "bpb_256": 2.336,
+          "bpb_1024": 2.5153
+        }
+      ]
+    },
+    {
+      "tag": "08_latch_plus_v0",
+      "label": "+ Dual-K/Q Latch + v_0 (NO Novelty)",
+      "steps": 300,
+      "params": 2308884,
+      "overrides": {
+        "use_kda_latch": true,
+        "use_novelty": false,
+        "use_v_resid": true,
+        "use_conv4": true,
+        "kda_chunk_size": 16
+      },
+      "train_wall_s": 247.7,
+      "tok_per_s": 2480.4,
+      "max_grad_norm": 7.32,
+      "bpb_256": 1.7881,
+      "bpb_1024": 2.0008,
+      "bpb_2048": 1.9545,
+      "state_kb_2048": 1156.0,
+      "curve": [
+        {
+          "step": 50,
+          "wall_s": 41.3,
+          "train_loss": 3.3824,
+          "bpb_256": 2.3363,
+          "bpb_1024": 2.5156
+        },
+        {
+          "step": 150,
+          "wall_s": 124.4,
+          "train_loss": 2.335,
+          "bpb_256": 1.9634,
+          "bpb_1024": 2.1658
+        },
+        {
+          "step": 300,
+          "wall_s": 247.7,
+          "train_loss": 2.8094,
+          "bpb_256": 1.7881,
+          "bpb_1024": 2.0008
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "model": "Transformer-2026 (NoPE)",
+    "params": 1316736,
+    "gate_a_ret_6mod": 0.0333,
+    "gate_a_ret_14mod_ood": 0.0625,
+    "gate_a_wall_s": 33.9,
+    "gate_b_term_1bug_live": 0.8542,
+    "gate_b_term_2bug_ood_live": 0.0,
+    "gate_b_wall_s": 11.8
+  },
+  {
+    "model": "GDN-Hybrid-2026 (3:1)",
+    "params": 1348600,
+    "gate_a_ret_6mod": 0.0333,
+    "gate_a_ret_14mod_ood": 0.0625,
+    "gate_a_wall_s": 66.4,
+    "gate_b_term_1bug_live": 1.0,
+    "gate_b_term_2bug_ood_live": 1.0,
+    "gate_b_wall_s": 23.3
+  },
+  {
+    "model": "NEXUS-4-Pure (O(1))",
+    "params": 1358400,
+    "gate_a_ret_6mod": 0.0333,
+    "gate_a_ret_14mod_ood": 0.0625,
+    "gate_a_wall_s": 78.8,
+    "gate_b_term_1bug_live": 1.0,
+    "gate_b_term_2bug_ood_live": 1.0,
+    "gate_b_wall_s": 27.9
+  },
+  {
+    "model": "NEXUS-4-Hybrid (3:1)",
+    "params": 1347856,
+    "gate_a_ret_6mod": 0.0333,
+    "gate_a_ret_14mod_ood": 0.0625,
+    "gate_a_wall_s": 71.7,
+    "gate_b_term_1bug_live": 1.0,
+    "gate_b_term_2bug_ood_live": 1.0,
+    "gate_b_wall_s": 23.8
+  }
+]

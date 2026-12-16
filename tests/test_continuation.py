@@ -1,0 +1,87 @@
+import numpy as np
+import pytest
+import torch
+
+from rung2_gpu.continuation import switch, gradient_split
+from rung2_gpu.continuation_eval import contexts, labels
+from rung2_gpu.run_tier_b import matched_model, train, MemmapTokenStream, PRESETS
+
+
+@pytest.mark.parametrize("mode",["direction","strength"])
+def test_split(mode):
+    raw=torch.tensor([1.,2.,3.],requires_grad=True)
+    ordinary=torch.tensor([2.,-3.,1.])
+    direct=torch.tensor([4.,1.,-2.])
+    shortcut=gradient_split(raw,mode)
+    ((raw*ordinary).sum()+(shortcut*direct).sum()).backward()
+    total=ordinary+direct
+    want=total*ordinary.norm()/total.norm() if mode=="direction" else ordinary*total.norm()/ordinary.norm()
+    torch.testing.assert_close(raw.grad,want)
+
+
+def test_controlled_gradients():
+    x=torch.arange(32)[None,:]
+    grads={}
+    for mode in ("off","on","direction","strength"):
+        m=matched_model("detached",42,PRESETS["dryrun"],True)[0]
+        for b in m.blocks:
+            if hasattr(b,"gates_proj_v0"):
+                with torch.no_grad():
+                    b.gates_proj_v0.bias.fill_(.25)
+        stats=[]
+        switch(m,mode,stats)
+        out=m.forward_sequence(x)[0]
+        if mode=="off":
+            reference=out.detach()
+        torch.testing.assert_close(out,reference,atol=0,rtol=0)
+        out.square().sum().backward()
+        grads[mode]=m.blocks[0].qkv_proj.weight.grad
+        if mode in ("direction","strength"):
+            assert len(stats)==1
+            a,b,c=stats[0]
+            assert c==pytest.approx(a if mode=="direction" else b)
+    assert not torch.equal(grads["on"],grads["off"])
+
+
+def test_donors_and_labels():
+    docs=np.repeat(np.arange(4)[:,None]+1,4097,axis=1)
+    docs[:,3072:]=10
+    docs[:, -512]=docs[:,0]
+    docs[:, -511]=docs[:,0]
+    order,group=contexts(docs)
+    for i,seq in enumerate(group["real"]):
+        assert seq[0]==order[i]+1
+        assert len({seq[0],group["donor1"][i,0],group["donor2"][i,0]})==3
+        assert all(np.array_equal(a[i,-1025:],seq[-1025:]) for a in group.values())
+    mask=labels(group,99)
+    assert mask[:,0].all() and not mask[:,1:].any()
+
+
+def test_branch_preserves_source(tmp_path):
+    import os
+    stream=MemmapTokenStream(None,4096)
+    train("B02",tmp_path,stream,4096,True,stop=1)
+    branch=tmp_path/"probe"
+    (branch/"B02").mkdir(parents=True)
+    os.link(tmp_path/"B02/resume.pt",branch/"B02/resume.pt")
+    train("B02",tmp_path,stream,4096,True,stop=4,resume=True,snapshots=(3,))
+    train("B02",branch,stream,4096,True,stop=4,resume=True,branch="off")
+    for p,s in [(branch/"B02/resume.pt",1),(tmp_path/"B02/resume.pt",4),(tmp_path/"B02/snapshot3.pt",3)]:
+        assert torch.load(p,weights_only=True)["step"]==s
+
+
+def test_nonnegative_gates_open_without_changing_initial_output():
+    h=torch.randn(1,8,128)
+    for name in ("signed","half_tanh","rectified"):
+        m,_,_=matched_model(name,42,PRESETS["dryrun"],True)
+        b=next(b for b in m.blocks if getattr(b,"use_gated_v0",False))
+        v=b.value_gate(h)
+        assert v.abs().max().item()==0
+        v.sum().backward()
+        assert torch.all(b.gates_proj_v0.bias.grad==8)
+        with torch.no_grad():
+            b.gates_proj_v0.bias.fill_(-.5)
+            if name=="signed":
+                assert torch.all(b.value_gate(h)<0)
+            else:
+                assert torch.all(b.value_gate(h)==0)

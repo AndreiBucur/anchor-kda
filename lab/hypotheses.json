@@ -1,0 +1,37 @@
+{
+  "round": 3,
+  "active_hypotheses": [
+    {
+      "id": "H0_baselines",
+      "island": "baselines",
+      "status": "completed",
+      "result": "Transformer (0.3814 dev / 0.3627 sealed) and JEPA (0.5049 dev / 0.5067 sealed) locked."
+    },
+    {
+      "id": "H1_round1_islands",
+      "island": "islands/island_a..d",
+      "status": "completed",
+      "result": "All 4 islands beat both baselines: Adaptive-CTM (0.7893/0.7924), ActivePred (0.7874/0.7979), HOPE-DeltaNet (0.7705), DASM-Torus (0.7339, #1 Round-1 Coding 0.4514)."
+    },
+    {
+      "id": "H2_gen2_nexus2",
+      "island": "islands/gen2_nexus",
+      "status": "completed",
+      "result": "NEXUS-2.2 (98.5K params) achieved #1 Overall on both dev (0.8197) and sealed holdout (0.8116), 2.24x Transformer and 1.60x JEPA, with 3.83x Transformer Coding score on sealed holdout."
+    },
+    {
+      "id": "H3_gen3_nexus3_reverse_bug_and_attractor",
+      "island": "islands/gen3_nexus3",
+      "hypothesis": "Adding Island D's bounded Hopfield attractor snap (to hit 1.000 Memory at L=1536+) plus bidirectional reverse-content lookup (V->K) inside CTM thinking ticks will push BugPatch from 0.44 -> 0.75+ and OVERALL past 0.88+.",
+      "status": "superseded",
+      "note": "Superseded after Rung-1/Rung-2 pivoted to hybrid linear attention (AnchorKDA/AnchorGDN); see lab/TIMELINE.md."
+    },
+    {
+      "id": "H4_rung1_real_code_and_scaling_slopes",
+      "island": "bench_rung1",
+      "hypothesis": "Test NEXUS vs Transformer scaling slopes (100K -> 1M -> 5M params) on real Python code / BPE streams and L=8192+ horizons before committing the $50 Rung-2 cloud GPU budget.",
+      "status": "completed",
+      "result": "Completed across Rung-1/Rung-1.5/Rung-2 (20M -> 68M -> 164M); see paper/anchor_kda.pdf and lab/TIMELINE.md."
+    }
+  ]
+}

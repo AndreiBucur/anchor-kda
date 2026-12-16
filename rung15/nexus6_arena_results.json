@@ -1,0 +1,162 @@
+[
+  {
+    "label": "Kimi-KDA-Hybrid (Locked)",
+    "params": 1377100,
+    "bpb_128": 1.8307,
+    "bpb_384": 1.6524,
+    "bpb_1024": 1.6714,
+    "bugfix_exec_220st": 1.0,
+    "state_track_id": 0.2,
+    "state_track_ood": 0.2875,
+    "state_kb_1024": 303.25,
+    "train_wall_s": 472.0,
+    "tok_per_s": 8677.6,
+    "max_grad_norm": 6.41,
+    "curve": [
+      {
+        "step": 250,
+        "wall_s": 128.1,
+        "bpb_128": 2.1223,
+        "bpb_384": 1.9335
+      },
+      {
+        "step": 500,
+        "wall_s": 243.8,
+        "bpb_128": 1.9755,
+        "bpb_384": 1.7889
+      },
+      {
+        "step": 750,
+        "wall_s": 357.9,
+        "bpb_128": 1.8722,
+        "bpb_384": 1.6921
+      },
+      {
+        "step": 1000,
+        "wall_s": 472.0,
+        "bpb_128": 1.8307,
+        "bpb_384": 1.6524
+      }
+    ]
+  },
+  {
+    "label": "NEXUS-6A (Rot-NegKDA)",
+    "params": 1380968,
+    "bpb_128": 1.8408,
+    "bpb_384": 1.6665,
+    "bpb_1024": 1.6867,
+    "bugfix_exec_220st": 1.0,
+    "state_track_id": 0.2062,
+    "state_track_ood": 0.3125,
+    "state_kb_1024": 304.38,
+    "train_wall_s": 467.5,
+    "tok_per_s": 8762.0,
+    "max_grad_norm": 12.84,
+    "curve": [
+      {
+        "step": 250,
+        "wall_s": 109.6,
+        "bpb_128": 2.1145,
+        "bpb_384": 1.9322
+      },
+      {
+        "step": 500,
+        "wall_s": 236.5,
+        "bpb_128": 1.981,
+        "bpb_384": 1.8067
+      },
+      {
+        "step": 750,
+        "wall_s": 347.6,
+        "bpb_128": 1.8791,
+        "bpb_384": 1.707
+      },
+      {
+        "step": 1000,
+        "wall_s": 467.5,
+        "bpb_128": 1.8408,
+        "bpb_384": 1.6665
+      }
+    ]
+  },
+  {
+    "label": "NEXUS-6B (Momentum-KDA)",
+    "params": 1378656,
+    "bpb_128": 1.8366,
+    "bpb_384": 1.6534,
+    "bpb_1024": 1.6627,
+    "bugfix_exec_220st": 1.0,
+    "state_track_id": 0.2062,
+    "state_track_ood": 0.3125,
+    "state_kb_1024": 339.25,
+    "train_wall_s": 608.0,
+    "tok_per_s": 6737.4,
+    "max_grad_norm": 6.71,
+    "curve": [
+      {
+        "step": 250,
+        "wall_s": 152.2,
+        "bpb_128": 2.1296,
+        "bpb_384": 1.9441
+      },
+      {
+        "step": 500,
+        "wall_s": 303.9,
+        "bpb_128": 1.9788,
+        "bpb_384": 1.8001
+      },
+      {
+        "step": 750,
+        "wall_s": 456.8,
+        "bpb_128": 1.8735,
+        "bpb_384": 1.6924
+      },
+      {
+        "step": 1000,
+        "wall_s": 608.0,
+        "bpb_128": 1.8366,
+        "bpb_384": 1.6534
+      }
+    ]
+  },
+  {
+    "label": "NEXUS-6C (TTT-SwiGLU-KDA)",
+    "params": 1390968,
+    "bpb_128": 1.8356,
+    "bpb_384": 1.6616,
+    "bpb_1024": 1.6662,
+    "bugfix_exec_220st": 1.0,
+    "state_track_id": 0.2938,
+    "state_track_ood": 0.3125,
+    "state_kb_1024": 388.75,
+    "train_wall_s": 551.7,
+    "tok_per_s": 7424.9,
+    "max_grad_norm": 6.1,
+    "curve": [
+      {
+        "step": 250,
+        "wall_s": 137.3,
+        "bpb_128": 2.1178,
+        "bpb_384": 1.9467
+      },
+      {
+        "step": 500,
+        "wall_s": 277.0,
+        "bpb_128": 1.9811,
+        "bpb_384": 1.7959
+      },
+      {
+        "step": 750,
+        "wall_s": 413.9,
+        "bpb_128": 1.8933,
+        "bpb_384": 1.7068
+      },
+      {
+        "step": 1000,
+        "wall_s": 551.7,
+        "bpb_128": 1.8356,
+        "bpb_384": 1.6616
+      }
+    ]
+  }
+]

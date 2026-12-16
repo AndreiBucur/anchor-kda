@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+.env
+.env.*
+*.pt
+*.ckpt
+.DS_Store
+rung1/cache/
+rung15/ckpts/
+rung2_gpu/runs/
+rung2_gpu/*_launch.log
+paper/*.tar.gz
+output/*.zip

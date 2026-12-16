@@ -1,0 +1,185 @@
+{
+  "protocol": "4.10M real Python tokens (1000 steps, BS=32, L=128, Muon+AdamW) + 220-step exec() BugFix",
+  "results": [
+    {
+      "label": "NEXUS-5 (3:1)",
+      "params": 1359456,
+      "bpb_128": 1.8869,
+      "bpb_384": 1.7062,
+      "bpb_1024": 1.7105,
+      "bugfix_exec_220st": 1.0,
+      "state_kb_1024": 1074.62,
+      "train_wall_s": 403.7,
+      "tok_per_s": 10147.4,
+      "max_grad_norm": 10.67,
+      "curve": [
+        {
+          "step": 250,
+          "wall_s": 98.4,
+          "bpb_128": 2.1612,
+          "bpb_384": 1.9913
+        },
+        {
+          "step": 500,
+          "wall_s": 204.8,
+          "bpb_128": 2.0398,
+          "bpb_384": 1.8489
+        },
+        {
+          "step": 750,
+          "wall_s": 303.8,
+          "bpb_128": 1.9244,
+          "bpb_384": 1.7433
+        },
+        {
+          "step": 1000,
+          "wall_s": 403.7,
+          "bpb_128": 1.8869,
+          "bpb_384": 1.7062
+        }
+      ]
+    },
+    {
+      "label": "Kimi-KDA-Hybrid (3:1)",
+      "params": 1377100,
+      "bpb_128": 1.8407,
+      "bpb_384": 1.6761,
+      "bpb_1024": 1.6893,
+      "bugfix_exec_220st": 1.0,
+      "state_kb_1024": 303.25,
+      "train_wall_s": 465.0,
+      "tok_per_s": 8809.1,
+      "max_grad_norm": 6.41,
+      "curve": [
+        {
+          "step": 250,
+          "wall_s": 116.3,
+          "bpb_128": 2.1156,
+          "bpb_384": 1.9346
+        },
+        {
+          "step": 500,
+          "wall_s": 231.5,
+          "bpb_128": 1.981,
+          "bpb_384": 1.8121
+        },
+        {
+          "step": 750,
+          "wall_s": 347.6,
+          "bpb_128": 1.8817,
+          "bpb_384": 1.7171
+        },
+        {
+          "step": 1000,
+          "wall_s": 465.0,
+          "bpb_128": 1.8407,
+          "bpb_384": 1.6761
+        }
+      ]
+    },
+    {
+      "label": "DeepSeek-MLA (NoPE)",
+      "params": 1378304,
+      "bpb_128": 2.0474,
+      "bpb_384": 2.1225,
+      "bpb_1024": 2.6493,
+      "bugfix_exec_220st": 1.0,
+      "state_kb_1024": 1024.0,
+      "train_wall_s": 190.4,
+      "tok_per_s": 21508.5,
+      "max_grad_norm": 9.79,
+      "curve": [
+        {
+          "step": 250,
+          "wall_s": 47.7,
+          "bpb_128": 2.4037,
+          "bpb_384": 2.3827
+        },
+        {
+          "step": 500,
+          "wall_s": 95.2,
+          "bpb_128": 2.2125,
+          "bpb_384": 2.2345
+        },
+        {
+          "step": 750,
+          "wall_s": 142.8,
+          "bpb_128": 2.0915,
+          "bpb_384": 2.1413
+        },
+        {
+          "step": 1000,
+          "wall_s": 190.4,
+          "bpb_128": 2.0474,
+          "bpb_384": 2.1225
+        }
+      ]
+    },
+    {
+      "label": "NEXUS-5-KDA (3:1)",
+      "params": 1387956,
+      "bpb_128": 1.8515,
+      "bpb_384": 1.6612,
+      "bpb_1024": 1.6711,
+      "bugfix_exec_220st": 1.0,
+      "state_kb_1024": 306.62,
+      "train_wall_s": 635.7,
+      "tok_per_s": 6443.7,
+      "max_grad_norm": 7.22,
+      "curve": [
+        {
+          "step": 250,
+          "wall_s": 170.8,
+          "bpb_128": 2.1329,
+          "bpb_384": 1.9541
+        },
+        {
+          "step": 500,
+          "wall_s": 324.0,
+          "bpb_128": 1.9969,
+          "bpb_384": 1.8084
+        },
+        {
+          "step": 750,
+          "wall_s": 474.9,
+          "bpb_128": 1.8979,
+          "bpb_384": 1.7049
+        },
+        {
+          "step": 1000,
+          "wall_s": 635.7,
+          "bpb_128": 1.8515,
+          "bpb_384": 1.6612
+        }
+      ]
+    }
+  ],
+  "locked_references_same_stream": [
+    {
+      "label": "GDN-Hybrid-2026 (3:1, Qwen3.5/4)",
+      "params": 1348600,
+      "bpb_128": 1.9131,
+      "bpb_384": 1.7216,
+      "bpb_1024": 1.7426,
+      "bugfix_exec_220st": 1.0,
+      "state_kb_1024": 1072.38,
+      "train_wall_s": 295.1,
+      "tok_per_s": 13880.0,
+      "max_grad_norm": 14.62,
+      "source": "rung15/test_muon_ablation_results.json"
+    },
+    {
+      "label": "Transformer-2026 (NoPE)",
+      "params": 1316736,
+      "bpb_128": 1.9462,
+      "bpb_384": 1.8945,
+      "bpb_1024": 2.1344,
+      "bugfix_exec_220st": 1.0,
+      "state_kb_1024": 4097.0,
+      "train_wall_s": 176.7,
+      "tok_per_s": 23180.5,
+      "max_grad_norm": 10.74,
+      "source": "rung15/test_muon_ablation_results.json"
+    }
+  ]
+}

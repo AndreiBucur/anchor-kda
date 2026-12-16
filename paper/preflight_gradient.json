@@ -1,0 +1,383 @@
+{
+  "holdout_sha256": "28494e2617faf5fc1aef756a77fc17c06a40a213c623bdbeae42aa7145ff53b9",
+  "torch": "2.11.0",
+  "device": "cpu",
+  "scoring": "128 inputs and next-token losses at end of first 10 spans per domain",
+  "verification": "native logits and summed gradients on first span per domain",
+  "models": {
+    "anchor_68m_s137": {
+      "sha256": "8190d5dcbcd9963b34e73b32df093a7416ab144e42e94fbb8e149747d2fecf44",
+      "code": {
+        "per_span": [
+          {
+            "ordinary_norm": 0.14092056453227997,
+            "direct_norm": 0.17396056652069092,
+            "total_norm": 0.22890684008598328,
+            "cosine": 0.04644984006881714,
+            "direct_over_ordinary": 1.234458327293396,
+            "total_over_ordinary": 1.6243678331375122
+          },
+          {
+            "ordinary_norm": 0.05809219926595688,
+            "direct_norm": 0.060723695904016495,
+            "total_norm": 0.08514444530010223,
+            "cosine": 0.026573926210403442,
+            "direct_over_ordinary": 1.0452985763549805,
+            "total_over_ordinary": 1.4656777381896973
+          },
+          {
+            "ordinary_norm": 0.07993272691965103,
+            "direct_norm": 0.0992487370967865,
+            "total_norm": 0.13111287355422974,
+            "cosine": 0.059936147183179855,
+            "direct_over_ordinary": 1.241653323173523,
+            "total_over_ordinary": 1.6402902603149414
+          },
+          {
+            "ordinary_norm": 0.09020282328128815,
+            "direct_norm": 0.1214204952120781,
+            "total_norm": 0.1535407453775406,
+            "cosine": 0.03174198418855667,
+            "direct_over_ordinary": 1.3460830450057983,
+            "total_over_ordinary": 1.7021722793579102
+          },
+          {
+            "ordinary_norm": 0.09566520899534225,
+            "direct_norm": 0.12752872705459595,
+            "total_norm": 0.16346704959869385,
+            "cosine": 0.05352391302585602,
+            "direct_over_ordinary": 1.3330732583999634,
+            "total_over_ordinary": 1.7087408304214478
+          },
+          {
+            "ordinary_norm": 0.07427678257226944,
+            "direct_norm": 0.10148216038942337,
+            "total_norm": 0.12952284514904022,
+            "cosine": 0.06371032446622849,
+            "direct_over_ordinary": 1.3662703037261963,
+            "total_over_ordinary": 1.7437864542007446
+          },
+          {
+            "ordinary_norm": 0.07428589463233948,
+            "direct_norm": 0.10333224385976791,
+            "total_norm": 0.13162513077259064,
+            "cosine": 0.07355497032403946,
+            "direct_over_ordinary": 1.3910075426101685,
+            "total_over_ordinary": 1.7718724012374878
+          },
+          {
+            "ordinary_norm": 0.06499169021844864,
+            "direct_norm": 0.09755507111549377,
+            "total_norm": 0.12091352045536041,
+            "cosine": 0.06932938098907471,
+            "direct_over_ordinary": 1.5010391473770142,
+            "total_over_ordinary": 1.8604458570480347
+          },
+          {
+            "ordinary_norm": 0.04600968584418297,
+            "direct_norm": 0.054368216544389725,
+            "total_norm": 0.07296032458543777,
+            "cosine": 0.05004950240254402,
+            "direct_over_ordinary": 1.1816688776016235,
+            "total_over_ordinary": 1.5857601165771484
+          },
+          {
+            "ordinary_norm": 0.0823546051979065,
+            "direct_norm": 0.10811635106801987,
+            "total_norm": 0.13903066515922546,
+            "cosine": 0.04818752408027649,
+            "direct_over_ordinary": 1.3128148317337036,
+            "total_over_ordinary": 1.6881953477859497
+          }
+        ],
+        "medians": {
+          "ordinary_norm": 0.07710931077599525,
+          "direct_norm": 0.10240720212459564,
+          "total_norm": 0.1313690021634102,
+          "cosine": 0.05178670771420002,
+          "direct_over_ordinary": 1.3229440450668335,
+          "total_over_ordinary": 1.69518381357193
+        }
+      },
+      "eng": {
+        "per_span": [
+          {
+            "ordinary_norm": 0.15633949637413025,
+            "direct_norm": 0.155323788523674,
+            "total_norm": 0.2233904004096985,
+            "cosine": 0.027499409392476082,
+            "direct_over_ordinary": 0.993503212928772,
+            "total_over_ordinary": 1.4288800954818726
+          },
+          {
+            "ordinary_norm": 0.19433113932609558,
+            "direct_norm": 0.21589024364948273,
+            "total_norm": 0.3075999319553375,
+            "cosine": 0.12209074199199677,
+            "direct_over_ordinary": 1.1109400987625122,
+            "total_over_ordinary": 1.5828648805618286
+          },
+          {
+            "ordinary_norm": 0.1582171767950058,
+            "direct_norm": 0.12422588467597961,
+            "total_norm": 0.20904727280139923,
+            "cosine": 0.08231967687606812,
+            "direct_over_ordinary": 0.7851605415344238,
+            "total_over_ordinary": 1.32126784324646
+          },
+          {
+            "ordinary_norm": 0.16096682846546173,
+            "direct_norm": 0.16388514637947083,
+            "total_norm": 0.2362821102142334,
+            "cosine": 0.058008577674627304,
+            "direct_over_ordinary": 1.0181299448013306,
+            "total_over_ordinary": 1.467893123626709
+          },
+          {
+            "ordinary_norm": 0.13905732333660126,
+            "direct_norm": 0.2928777039051056,
+            "total_norm": 0.32656586170196533,
+            "cosine": 0.018794918432831764,
+            "direct_over_ordinary": 2.1061651706695557,
+            "total_over_ordinary": 2.348426103591919
+          },
+          {
+            "ordinary_norm": 0.2000477910041809,
+            "direct_norm": 0.2375313937664032,
+            "total_norm": 0.31289082765579224,
+            "cosine": 0.015366166830062866,
+            "direct_over_ordinary": 1.1873732805252075,
+            "total_over_ordinary": 1.5640803575515747
+          },
+          {
+            "ordinary_norm": 0.10312829166650772,
+            "direct_norm": 0.12268844991922379,
+            "total_norm": 0.16701453924179077,
+            "cosine": 0.08717262744903564,
+            "direct_over_ordinary": 1.1896681785583496,
+            "total_over_ordinary": 1.619483232498169
+          },
+          {
+            "ordinary_norm": 0.1276220977306366,
+            "direct_norm": 0.13453587889671326,
+            "total_norm": 0.19117408990859985,
+            "cosine": 0.06290669739246368,
+            "direct_over_ordinary": 1.0541738271713257,
+            "total_over_ordinary": 1.4979701042175293
+          },
+          {
+            "ordinary_norm": 0.12378667294979095,
+            "direct_norm": 0.09992661327123642,
+            "total_norm": 0.16920247673988342,
+            "cosine": 0.13424180448055267,
+            "direct_over_ordinary": 0.8072485327720642,
+            "total_over_ordinary": 1.3668876886367798
+          },
+          {
+            "ordinary_norm": 0.22450152039527893,
+            "direct_norm": 0.12395064532756805,
+            "total_norm": 0.26668694615364075,
+            "cosine": 0.0962575227022171,
+            "direct_over_ordinary": 0.5521149635314941,
+            "total_over_ordinary": 1.187907099723816
+          }
+        ],
+        "medians": {
+          "ordinary_norm": 0.15727833658456802,
+          "direct_norm": 0.14492983371019363,
+          "total_norm": 0.22983625531196594,
+          "cosine": 0.0726131871342659,
+          "direct_over_ordinary": 1.0361518859863281,
+          "total_over_ordinary": 1.4829316139221191
+        }
+      }
+    },
+    "anchor_164m_s42": {
+      "sha256": "fa773daa0f1c3ce29cc0692a35203434cda8e4a1ac93bb05d5e604c21e11afa3",
+      "code": {
+        "per_span": [
+          {
+            "ordinary_norm": 0.11503788083791733,
+            "direct_norm": 0.18606461584568024,
+            "total_norm": 0.22334662079811096,
+            "cosine": 0.047418735921382904,
+            "direct_over_ordinary": 1.6174204349517822,
+            "total_over_ordinary": 1.941504955291748
+          },
+          {
+            "ordinary_norm": 0.08634012937545776,
+            "direct_norm": 0.08933810144662857,
+            "total_norm": 0.12572386860847473,
+            "cosine": 0.024018440395593643,
+            "direct_over_ordinary": 1.0347228050231934,
+            "total_over_ordinary": 1.4561463594436646
+          },
+          {
+            "ordinary_norm": 0.059291500598192215,
+            "direct_norm": 0.10996758192777634,
+            "total_norm": 0.12818989157676697,
+            "cosine": 0.06320933997631073,
+            "direct_over_ordinary": 1.85469388961792,
+            "total_over_ordinary": 2.1620280742645264
+          },
+          {
+            "ordinary_norm": 0.08640480041503906,
+            "direct_norm": 0.12694598734378815,
+            "total_norm": 0.1589394062757492,
+            "cosine": 0.07661168277263641,
+            "direct_over_ordinary": 1.469200611114502,
+            "total_over_ordinary": 1.8394742012023926
+          },
+          {
+            "ordinary_norm": 0.0670790821313858,
+            "direct_norm": 0.11384657770395279,
+            "total_norm": 0.1358599215745926,
+            "cosine": 0.06529397517442703,
+            "direct_over_ordinary": 1.6971993446350098,
+            "total_over_ordinary": 2.02536940574646
+          },
+          {
+            "ordinary_norm": 0.061692338436841965,
+            "direct_norm": 0.1113022193312645,
+            "total_norm": 0.1299305260181427,
+            "cosine": 0.050083767622709274,
+            "direct_over_ordinary": 1.8041497468948364,
+            "total_over_ordinary": 2.106104850769043
+          },
+          {
+            "ordinary_norm": 0.07835777848958969,
+            "direct_norm": 0.10569420456886292,
+            "total_norm": 0.13606508076190948,
+            "cosine": 0.0725952759385109,
+            "direct_over_ordinary": 1.3488668203353882,
+            "total_over_ordinary": 1.7364591360092163
+          },
+          {
+            "ordinary_norm": 0.05758622661232948,
+            "direct_norm": 0.09412594139575958,
+            "total_norm": 0.11209005862474442,
+            "cosine": 0.035816095769405365,
+            "direct_over_ordinary": 1.634521722793579,
+            "total_over_ordinary": 1.9464733600616455
+          },
+          {
+            "ordinary_norm": 0.032097045332193375,
+            "direct_norm": 0.05158282443881035,
+            "total_norm": 0.06169236823916435,
+            "cosine": 0.03470589965581894,
+            "direct_over_ordinary": 1.6070895195007324,
+            "total_over_ordinary": 1.9220575094223022
+          },
+          {
+            "ordinary_norm": 0.06414373219013214,
+            "direct_norm": 0.11201073229312897,
+            "total_norm": 0.1328125,
+            "cosine": 0.06808318942785263,
+            "direct_over_ordinary": 1.7462459802627563,
+            "total_over_ordinary": 2.070545196533203
+          }
+        ],
+        "medians": {
+          "ordinary_norm": 0.06561140716075897,
+          "direct_norm": 0.11063490062952042,
+          "total_norm": 0.13137151300907135,
+          "cosine": 0.05664655379951,
+          "direct_over_ordinary": 1.6259710788726807,
+          "total_over_ordinary": 1.9439891576766968
+        }
+      },
+      "eng": {
+        "per_span": [
+          {
+            "ordinary_norm": 0.11021669209003448,
+            "direct_norm": 0.1433173269033432,
+            "total_norm": 0.18567688763141632,
+            "cosine": 0.056605104357004166,
+            "direct_over_ordinary": 1.300323247909546,
+            "total_over_ordinary": 1.6846530437469482
+          },
+          {
+            "ordinary_norm": 0.1255880743265152,
+            "direct_norm": 0.20295299589633942,
+            "total_norm": 0.24853770434856415,
+            "cosine": 0.09432695806026459,
+            "direct_over_ordinary": 1.6160212755203247,
+            "total_over_ordinary": 1.9789912700653076
+          },
+          {
+            "ordinary_norm": 0.14704181253910065,
+            "direct_norm": 0.14309056103229523,
+            "total_norm": 0.21045978367328644,
+            "cosine": 0.052210453897714615,
+            "direct_over_ordinary": 0.9731283783912659,
+            "total_over_ordinary": 1.4312920570373535
+          },
+          {
+            "ordinary_norm": 0.12758885324001312,
+            "direct_norm": 0.1406686156988144,
+            "total_norm": 0.19570428133010864,
+            "cosine": 0.06222318112850189,
+            "direct_over_ordinary": 1.1025149822235107,
+            "total_over_ordinary": 1.5338666439056396
+          },
+          {
+            "ordinary_norm": 0.14565882086753845,
+            "direct_norm": 0.14836494624614716,
+            "total_norm": 0.21628519892692566,
+            "cosine": 0.08214826136827469,
+            "direct_over_ordinary": 1.0185785293579102,
+            "total_over_ordinary": 1.4848754405975342
+          },
+          {
+            "ordinary_norm": 0.12206077575683594,
+            "direct_norm": 0.1820254772901535,
+            "total_norm": 0.23059463500976562,
+            "cosine": 0.1157103180885315,
+            "direct_over_ordinary": 1.4912692308425903,
+            "total_over_ordinary": 1.8891788721084595
+          },
+          {
+            "ordinary_norm": 0.10158196091651917,
+            "direct_norm": 0.12940099835395813,
+            "total_norm": 0.17003700137138367,
+            "cosine": 0.07033343613147736,
+            "direct_over_ordinary": 1.2738580703735352,
+            "total_over_ordinary": 1.6738897562026978
+          },
+          {
+            "ordinary_norm": 0.10215393453836441,
+            "direct_norm": 0.1321869045495987,
+            "total_norm": 0.17180292308330536,
+            "cosine": 0.05951845273375511,
+            "direct_over_ordinary": 1.2939971685409546,
+            "total_over_ordinary": 1.6818042993545532
+          },
+          {
+            "ordinary_norm": 0.1255551427602768,
+            "direct_norm": 0.10261297225952148,
+            "total_norm": 0.16955676674842834,
+            "cosine": 0.09531343728303909,
+            "direct_over_ordinary": 0.8172741532325745,
+            "total_over_ordinary": 1.3504565954208374
+          },
+          {
+            "ordinary_norm": 0.09686495363712311,
+            "direct_norm": 0.12574142217636108,
+            "total_norm": 0.1655866950750351,
+            "cosine": 0.09134926646947861,
+            "direct_over_ordinary": 1.2981106042861938,
+            "total_over_ordinary": 1.7094593048095703
+          }
+        ],
+        "medians": {
+          "ordinary_norm": 0.12380795925855637,
+          "direct_norm": 0.1418795883655548,
+          "total_norm": 0.19069058448076248,
+          "cosine": 0.07624084874987602,
+          "direct_over_ordinary": 1.2839276194572449,
+          "total_over_ordinary": 1.6778470277786255
+        }
+      }
+    }
+  }
+}

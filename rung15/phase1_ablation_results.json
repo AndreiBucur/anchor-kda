@@ -1,0 +1,50 @@
+[
+  {
+    "variant": "A0_GDN_Hybrid_Control",
+    "params": 1348600,
+    "bpb_128": 2.1104,
+    "bpb_384": 1.9466,
+    "bpb_1024": 1.9955,
+    "lm_wall_s": 152.8,
+    "bugfix_exec_220st": 0.7857,
+    "niah_K16": 0.0521,
+    "niah_K64": 0.0833,
+    "niah_K128": 0.0521
+  },
+  {
+    "variant": "A1_Plus_Latch_Only",
+    "params": 1351696,
+    "bpb_128": 2.032,
+    "bpb_384": 1.8664,
+    "bpb_1024": 1.8937,
+    "lm_wall_s": 172.7,
+    "bugfix_exec_220st": 0.8,
+    "niah_K16": 0.0729,
+    "niah_K64": 0.0833,
+    "niah_K128": 0.0417
+  },
+  {
+    "variant": "A2_Plus_Torus_Only",
+    "params": 1348612,
+    "bpb_128": 2.094,
+    "bpb_384": 1.9265,
+    "bpb_1024": 1.9671,
+    "lm_wall_s": 162.4,
+    "bugfix_exec_220st": 0.6643,
+    "niah_K16": 0.0781,
+    "niah_K64": 0.0573,
+    "niah_K128": 0.0677
+  },
+  {
+    "variant": "A3_NEXUS42_Both",
+    "params": 1351708,
+    "bpb_128": 2.0479,
+    "bpb_384": 1.8899,
+    "bpb_1024": 1.9295,
+    "lm_wall_s": 193.7,
+    "bugfix_exec_220st": 0.4929,
+    "niah_K16": 0.0677,
+    "niah_K64": 0.0729,
+    "niah_K128": 0.0625
+  }
+]

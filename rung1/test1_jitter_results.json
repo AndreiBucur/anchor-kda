@@ -1,0 +1,47 @@
+[
+  {
+    "tag": "nexus3_latch_pure",
+    "module": "rung1.nexus_chunkwise",
+    "rec_fixed": 0.1542,
+    "rec_zeroshot_jit3": 0.075,
+    "rec_train_jit4": 0.05,
+    "rec_ood_jit7": 0.0781,
+    "cod_train_jit3": 0.1812,
+    "cod_ood_jit6": 0.1812,
+    "steps": {
+      "fix": 39,
+      "jit_rec": 29,
+      "jit_cod": 48
+    }
+  },
+  {
+    "tag": "transformer_2026_fast",
+    "module": "rung1.baselines_2026.transformer_nope_lora",
+    "rec_fixed": 0.796,
+    "rec_zeroshot_jit3": 0.2594,
+    "rec_train_jit4": 0.0531,
+    "rec_ood_jit7": 0.0508,
+    "cod_train_jit3": 0.1812,
+    "cod_ood_jit6": 0.0875,
+    "steps": {
+      "fix": 96,
+      "jit_rec": 97,
+      "jit_cod": 122
+    }
+  },
+  {
+    "tag": "gated_deltanet_fast",
+    "module": "rung1.baselines_2026.gated_deltanet",
+    "rec_fixed": 0.0567,
+    "rec_zeroshot_jit3": 0.0906,
+    "rec_train_jit4": 0.0531,
+    "rec_ood_jit7": 0.0508,
+    "cod_train_jit3": 0.175,
+    "cod_ood_jit6": 0.1625,
+    "steps": {
+      "fix": 13,
+      "jit_rec": 13,
+      "jit_cod": 16
+    }
+  }
+]

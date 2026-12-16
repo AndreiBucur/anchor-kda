@@ -1,0 +1,293 @@
+{
+  "device": "cuda (NVIDIA RTX 5000 Ada Generation)",
+  "torch": "2.7.1+cu126",
+  "triton_status": {
+    "cuda_available": true,
+    "device_is_cuda": true,
+    "triton_installed": true,
+    "triton_gated_latch_active": true,
+    "fla_chunk_kda_active": true,
+    "fla_chunk_gdr_active": true
+  },
+  "selftest": {
+    "status": {
+      "cuda_available": true,
+      "device_is_cuda": true,
+      "triton_installed": true,
+      "triton_gated_latch_active": true,
+      "fla_chunk_kda_active": true,
+      "fla_chunk_gdr_active": true
+    },
+    "latch_parity": {
+      "fwd_out_max_err": 2.384185791015625e-07,
+      "fwd_end_max_err": 1.1920928955078125e-07,
+      "bwd_dx_max_err": 4.76837158203125e-07,
+      "bwd_dlam_max_err": 3.814697265625e-06,
+      "bwd_dinit_max_err": 2.384185791015625e-07
+    },
+    "kda_fla_parity": {
+      "fwd_out_max_err": 0.001622915267944336,
+      "fwd_state_max_err": 0.0010010004043579102
+    },
+    "kda_fla_bf16_bwd_ok": true
+  },
+  "dataset": {
+    "vocab_size": 50304,
+    "train_tokens": 105092655,
+    "train_code_tokens": 52592507,
+    "train_eng_tokens": 52500148,
+    "val_code_tokens": 2503708,
+    "val_eng_tokens": 2500550,
+    "bytes_per_tok_code": 2.205337,
+    "bytes_per_tok_eng": 4.616569,
+    "prep_wall_s": 54.0
+  },
+  "config": {
+    "preset": "50m",
+    "vocab_size": 50304,
+    "bs": 8,
+    "grad_accum": 4,
+    "seq_len": 1024,
+    "toks_per_step": 32768,
+    "n_steps": 2441,
+    "tokens_per_model": 79986688,
+    "compile": true,
+    "amp": "torch.bfloat16"
+  },
+  "models": [
+    {
+      "tag": "kda",
+      "label": "Kimi-KDA-Hybrid (3:1)",
+      "arch": "kda",
+      "overrides": {
+        "kda_chunk_size": 64
+      },
+      "params": 67610888,
+      "train_wall_s": 1247.5,
+      "train_tok_per_s": 64115.2,
+      "peak_vram_gb": 9.77,
+      "max_grad_norm": 15.25,
+      "code_eval": {
+        "bpb_1024": 0.8086,
+        "bpb_4096": 0.7874,
+        "bpb_8192": 0.9815
+      },
+      "eng_eval": {
+        "bpb_1024": 1.2572,
+        "bpb_4096": 1.2788
+      },
+      "inference": {
+        "prefill_tok_per_s": 157163.9,
+        "decode_tok_per_s": 55.9,
+        "state_mb_long": 24.642
+      },
+      "curve": [
+        {
+          "step": 488,
+          "tokens": 15990784,
+          "wall_s": 264.9,
+          "tok_per_s": 60358.4,
+          "code_bpb_1x": 1.0916,
+          "eng_bpb_1x": 1.5159
+        },
+        {
+          "step": 976,
+          "tokens": 31981568,
+          "wall_s": 510.5,
+          "tok_per_s": 62652.1,
+          "code_bpb_1x": 0.9479,
+          "eng_bpb_1x": 1.3833
+        },
+        {
+          "step": 1464,
+          "tokens": 47972352,
+          "wall_s": 755.8,
+          "tok_per_s": 63468.7,
+          "code_bpb_1x": 0.8714,
+          "eng_bpb_1x": 1.3116
+        },
+        {
+          "step": 1952,
+          "tokens": 63963136,
+          "wall_s": 1001.4,
+          "tok_per_s": 63876.4,
+          "code_bpb_1x": 0.8197,
+          "eng_bpb_1x": 1.2652
+        },
+        {
+          "step": 2440,
+          "tokens": 79953920,
+          "wall_s": 1247.0,
+          "tok_per_s": 64115.0,
+          "code_bpb_1x": 0.8013,
+          "eng_bpb_1x": 1.2461
+        },
+        {
+          "step": 2441,
+          "tokens": 79986688,
+          "wall_s": 1247.5,
+          "tok_per_s": 64115.2,
+          "code_bpb_1x": 0.8013,
+          "eng_bpb_1x": 1.2461
+        }
+      ]
+    },
+    {
+      "tag": "nexus5_kda",
+      "label": "NEXUS-5-KDA (Full: Latch+Nov+v0)",
+      "arch": "nexus5_kda",
+      "overrides": {
+        "kda_chunk_size": 64,
+        "use_novelty": true
+      },
+      "params": 67869576,
+      "train_wall_s": 1462.4,
+      "train_tok_per_s": 54696.8,
+      "peak_vram_gb": 11.4,
+      "max_grad_norm": 15.05,
+      "code_eval": {
+        "bpb_1024": 0.8152,
+        "bpb_4096": 0.8101,
+        "bpb_8192": 0.97
+      },
+      "eng_eval": {
+        "bpb_1024": 1.2632,
+        "bpb_4096": 1.2772
+      },
+      "inference": {
+        "prefill_tok_per_s": 127207.0,
+        "decode_tok_per_s": 43.8,
+        "state_mb_long": 24.694
+      },
+      "curve": [
+        {
+          "step": 488,
+          "tokens": 15990784,
+          "wall_s": 295.0,
+          "tok_per_s": 54199.0,
+          "code_bpb_1x": 1.0993,
+          "eng_bpb_1x": 1.5081
+        },
+        {
+          "step": 976,
+          "tokens": 31981568,
+          "wall_s": 587.1,
+          "tok_per_s": 54477.0,
+          "code_bpb_1x": 0.9627,
+          "eng_bpb_1x": 1.3856
+        },
+        {
+          "step": 1464,
+          "tokens": 47972352,
+          "wall_s": 879.1,
+          "tok_per_s": 54569.2,
+          "code_bpb_1x": 0.8778,
+          "eng_bpb_1x": 1.3138
+        },
+        {
+          "step": 1952,
+          "tokens": 63963136,
+          "wall_s": 1170.3,
+          "tok_per_s": 54655.7,
+          "code_bpb_1x": 0.8283,
+          "eng_bpb_1x": 1.2699
+        },
+        {
+          "step": 2440,
+          "tokens": 79953920,
+          "wall_s": 1461.8,
+          "tok_per_s": 54696.7,
+          "code_bpb_1x": 0.8088,
+          "eng_bpb_1x": 1.2512
+        },
+        {
+          "step": 2441,
+          "tokens": 79986688,
+          "wall_s": 1462.4,
+          "tok_per_s": 54696.8,
+          "code_bpb_1x": 0.8089,
+          "eng_bpb_1x": 1.2512
+        }
+      ]
+    },
+    {
+      "tag": "nexus5_kda_nonov",
+      "label": "NEXUS-5-KDA (Latch+v0, no Novelty)",
+      "arch": "nexus5_kda",
+      "overrides": {
+        "kda_chunk_size": 64,
+        "use_novelty": false
+      },
+      "params": 67869504,
+      "train_wall_s": 1487.1,
+      "train_tok_per_s": 53785.3,
+      "peak_vram_gb": 11.4,
+      "max_grad_norm": 15.06,
+      "code_eval": {
+        "bpb_1024": 0.8236,
+        "bpb_4096": 0.8212,
+        "bpb_8192": 0.9829
+      },
+      "eng_eval": {
+        "bpb_1024": 1.2602,
+        "bpb_4096": 1.2798
+      },
+      "inference": {
+        "prefill_tok_per_s": 133944.0,
+        "decode_tok_per_s": 46.2,
+        "state_mb_long": 24.694
+      },
+      "curve": [
+        {
+          "step": 488,
+          "tokens": 15990784,
+          "wall_s": 317.8,
+          "tok_per_s": 50316.6,
+          "code_bpb_1x": 1.0947,
+          "eng_bpb_1x": 1.509
+        },
+        {
+          "step": 976,
+          "tokens": 31981568,
+          "wall_s": 609.8,
+          "tok_per_s": 52442.3,
+          "code_bpb_1x": 0.9636,
+          "eng_bpb_1x": 1.3839
+        },
+        {
+          "step": 1464,
+          "tokens": 47972352,
+          "wall_s": 902.2,
+          "tok_per_s": 53175.3,
+          "code_bpb_1x": 0.8818,
+          "eng_bpb_1x": 1.3136
+        },
+        {
+          "step": 1952,
+          "tokens": 63963136,
+          "wall_s": 1194.3,
+          "tok_per_s": 53556.3,
+          "code_bpb_1x": 0.8359,
+          "eng_bpb_1x": 1.2683
+        },
+        {
+          "step": 2440,
+          "tokens": 79953920,
+          "wall_s": 1486.6,
+          "tok_per_s": 53784.8,
+          "code_bpb_1x": 0.8188,
+          "eng_bpb_1x": 1.2483
+        },
+        {
+          "step": 2441,
+          "tokens": 79986688,
+          "wall_s": 1487.1,
+          "tok_per_s": 53785.3,
+          "code_bpb_1x": 0.8187,
+          "eng_bpb_1x": 1.2483
+        }
+      ]
+    }
+  ],
+  "total_wall_s": 4249.3
+}

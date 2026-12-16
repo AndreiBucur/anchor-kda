@@ -1,0 +1,58 @@
+[
+  {
+    "model": "Transformer-2026 (NoPE)",
+    "params": 1316736,
+    "val_bpb_L128": 2.5764,
+    "val_bpb_L384_ood": 2.4886,
+    "py_retrieval_4fn": 0.35,
+    "py_retrieval_7fn_ood": 0.225,
+    "py_bugfix_exec_pass": 1.0,
+    "steps": {
+      "lm": 190,
+      "ret": 136,
+      "bug": 216
+    }
+  },
+  {
+    "model": "Gated-DeltaNet-2026",
+    "params": 1359392,
+    "val_bpb_L128": 2.6389,
+    "val_bpb_L384_ood": 2.5082,
+    "py_retrieval_4fn": 0.35,
+    "py_retrieval_7fn_ood": 0.225,
+    "py_bugfix_exec_pass": 0.3083,
+    "steps": {
+      "lm": 70,
+      "ret": 48,
+      "bug": 74
+    }
+  },
+  {
+    "model": "NEXUS-3-Pure (O(1))",
+    "params": 1357120,
+    "val_bpb_L128": 2.6303,
+    "val_bpb_L384_ood": 2.5113,
+    "py_retrieval_4fn": 0.35,
+    "py_retrieval_7fn_ood": 0.225,
+    "py_bugfix_exec_pass": 0.325,
+    "steps": {
+      "lm": 70,
+      "ret": 47,
+      "bug": 71
+    }
+  },
+  {
+    "model": "NEXUS-3-Hybrid (3:1)",
+    "params": 1346896,
+    "val_bpb_L128": 2.564,
+    "val_bpb_L384_ood": 2.456,
+    "py_retrieval_4fn": 0.35,
+    "py_retrieval_7fn_ood": 0.225,
+    "py_bugfix_exec_pass": 0.85,
+    "steps": {
+      "lm": 84,
+      "ret": 56,
+      "bug": 87
+    }
+  }
+]

@@ -1,0 +1,9 @@
+# Does recent replay text look easier to every model?
+
+Exploratory check, 13 December 2026. Recorded after inspecting the first four later models’ replay comparisons and frozen losses, before scoring other models on those texts. The original [replay test](REPLAY_DESIGN.md) and its decision rules stay unchanged.
+
+For each of the eight trajectories, take exactly the replay windows already specified. Score each set with all eight intact frozen models at the same training step. For each block compare the loss of the model that trained on that stream with the average loss of the other seven models on those same windows. This balances both the source texts and the evaluating models. Verify all diagonal losses against the original pre-adaptation scores. No model is fitted. The main repair test uses separate held-out text.
+
+Define own-stream advantage as other-model mean loss minus own-model loss. Compare this advantage on the last versus the first 64 batches at each age. Also check how the advantage on batches 177–240 changes between the two checkpoints relative to batches 1–64. Look for an advantage on recently trained examples that decreases when that same text lies further in the past. Report group means and ranges recomputed after excluding each trajectory from both sources and evaluators. Individual comparisons share models and texts. Treat results descriptively, without independent-sample confidence intervals or claims of causality.
+
+All streams sample the same pool with replacement. Other models can encounter overlapping text. Count exact 129-byte replay-window matches anywhere in their training prefix. This does not detect partial matches. Differences may reflect short-lived training adaptation, optimizer history or characteristics of a particular stream. They do not prove exact memory or forgetting.

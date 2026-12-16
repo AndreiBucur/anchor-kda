@@ -1,0 +1,5 @@
+# Second-panel check of current-token reuse
+
+13 December 2026. After seeing all eight current-only outcomes on the first panel, test only that variant on the other eight starts (2609 through 3083 in STEADY_DESIGN.md). The full and ungated scores on this second panel are already known. The candidate has never been fitted on these starts. Treat this as a paired follow-up on disjoint seeds and evaluation documents, with prior knowledge of reference outcomes. This is not a blind test or evidence about changing the 68M model.
+
+Use the current projection only in the copy, both recipients and unchanged ordinary paths. Reuse the exact local training implementation, schedule, seeds, original and full references from the second panel. As before, require a paired 95% upper cost bound versus full below +0.010 bpb and a positive lower bound for saving over the original. Superiority to full requires an upper cost bound below zero. Report each seed, domain and the deletion penalty. No other variant will be selected on this panel.

@@ -1,0 +1,558 @@
+\ifx\XeTeXversion\undefined
+\pdfoutput=1
+\fi
+\documentclass[11pt]{article}
+
+\ifx\XeTeXversion\undefined
+\usepackage[T1]{fontenc}
+\fi
+\usepackage[margin=0.95in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[hyphens]{url}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage[section]{placeins}
+\usepackage{hyperref}
+\emergencystretch=2em
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    citecolor=blue!60!black,
+    urlcolor=blue!60!black,
+    pdftitle={AnchorKDA: Gated Value Residuals and Reference-Anchored Log-N Scaling for Hybrid Linear Attention},
+    pdfauthor={Andrei Bucur}
+}
+
+\title{\textbf{AnchorKDA: Gated Value Residuals and Reference-Anchored Log-$N$ Scaling for Hybrid Linear Attention}\\[4pt]
+\large Three-Scale Study (20M--164M), Cross-Hybrid Transfer, and Matched-Initialization Gradient Controls}
+
+\author{Andrei Bucur\\
+Independent Research\\
+\texttt{andrei.bucur.research@gmail.com}\\
+ORCID: \href{https://orcid.org/0009-0007-3257-1579}{0009-0007-3257-1579}}
+
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Can a hybrid linear-attention language model reuse early-layer values more effectively, and how much of its long-context gain comes from attention temperature? We study three small additions to local 3:1 hybrid models: a signed token-gated residual from the first recurrent layer's values ($v_0$), reference-anchored learned query scaling in sparse full-attention layers, and an expanded write rate ($\beta \in (0,2)$). Together they add $0.026\%$--$0.062\%$ parameters and no persistent state. Across three scales ($20$M--$164$M), AnchorKDA lowers held-out \texttt{bpb} over our local KDA hybrid on all 28 Muon and 7 AdamW horizon comparisons and transfers to local Qwen-GDN. On all 5,153 LAMBADA-OpenAI test items, exact accuracy rises by $+2.89\text{ pp}$ at 68M and $+3.01\text{ pp}$ at 164M. On matched 16K targets, however, a fixed inference temperature rule recovers most of the baseline's gap and beats learned scaling on 164M code; applying the same fixed rule to both models leaves smaller AnchorKDA gains (the 164M code interval includes zero). In a 3-seed matched-init 68M study (200M tokens) isolating $v_0$ alone, the signed gate cuts 1K loss by $1.53\%$ ($1.01156 \to 0.99609$ bpb), static gates retain $61.8\%$ ($1.00200$), non-negative $\max(0,\tanh)$ retains $74.4\%$ ($1.00005$; ReLU also trails signed $\tanh$ at 40M), and stopping the direct backward gradient removes the gain ($1.01281$, $3/3$ seeds). Five-million-token branch switches confirm gradient direction drives the gain over norm alone. Finally, an inference-only fused decoder with exact scalar-factored QK-Norm MLA absorption eliminates eager overhead and reaches $2{,}830.4\text{ tok/s}$ ($5.14\times$ over eager) for batched ($B=16$) 16K serving of 164M AnchorKDA on an RTX~4090.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+Standard softmax Transformers maintain a key-value (KV) cache whose size grows linearly with sequence length $L$ and depth $N$. Hybrid architectures reduce this cost by interleaving linear-time recurrent delta-rule layers with sparse full-attention layers. Notable examples include Kimi-Linear \cite{kimi2025linear}, which pairs per-channel Kimi Delta Attention (KDA) 3:1 with NoPE Multi-Head Latent Attention (MLA) \cite{deepseek2024v2}, and Qwen3-Next \cite{qwen2025next}, which pairs Gated DeltaNet (GDN) \cite{yang2024gdn} 3:1 with gated attention. In our controlled 68M local implementations, a 3:1 KDA-MLA hybrid uses $48.6\text{ MiB}$ of persistent tensor state at 16K context ($B=1$), an $11.8\times$ reduction relative to our full-MHA Transformer++ baseline ($576.0\text{ MiB}$), while training efficiently with fused Triton Flash Linear Attention (FLA) kernels \cite{yang2024fla}.
+
+Even so, evaluating local 3:1 KDA-MLA and GDN-Attention hybrids beyond their $L_{\text{ref}} = 1{,}024$ training length ($4\text{K}$--$16\text{K}$) produces clear extrapolation drift. We examine two architectural bottlenecks. First, deeper recurrent layers write progressively smoothed representations into fixed-size matrix states $S_t \in \mathbb{R}^{d_k \times d_v}$. Adding a signed, token-gated residual from the first recurrent layer's values $v^{(0)}_t$ gives deeper layers direct, reversible access to early value features without increasing persistent state. Second, sparse attention layers without positional encodings (NoPE) suffer rising attention entropy $H_h(t)$ when $t$ exceeds $L_{\text{ref}}$ \cite{su2021logn,wang2024nope,nakanishi2025ssmax,invtemp2026}. Reference-anchored log-position query scaling counters this spread with a single learnable scalar per attention head. We also test an expanded negative-eigenvalue write rate ($\beta \in (0, 2)$ \cite{grazzi2025negative}) as a secondary experimental factor and isolate its standalone negative effect on language modeling.
+
+Our empirical study across 20M--164M local hybrids makes four contributions:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+    \item \textbf{Multi-scale LM and full-split LAMBADA gains (\S\ref{sec:scaling}, \S\ref{sec:causal}):} AnchorKDA lowers held-out approximate \texttt{bpb} over local Kimi-KDA across all 28 Muon comparisons (20M, 68M across two seeds, and 164M) and all 7 plain-AdamW horizons, and transfers to local Qwen-GDN (AnchorGDN: $-0.1215\text{ bpb}$ at 16K; $7/7$ same-host wins at 80M tokens). On the full 5,153-item LAMBADA-OpenAI test split, exact accuracy rises by $+2.89\text{ pp}$ at 68M ($p = 2.27 \times 10^{-12}$) and $+3.01\text{ pp}$ at 164M ($p = 8.88 \times 10^{-12}$).
+    \item \textbf{Inference-time temperature control (\S\ref{sec:causal}):} On identical 16K code targets at 164M, fixed query scaling improves unmodified Kimi-KDA from $0.6129$ to $0.5385\text{ bpb}$. AnchorKDA scores $0.5626$ with learned scaling and $0.5249$ with the same fixed rule. Comparing both models under a common fixed rule separates inference-time temperature from the underlying checkpoint difference.
+    \item \textbf{Three-seed matched-initialization $v_0$ controls (\S\ref{sec:feedback}):} In a three-seed 68M study at 200M tokens with identical starting weights and batches, we isolate $v_0$ against static, non-negative ($\max(0,\tanh)$ and SATFormer's ReLU), and stop-gradient controls. Blocking the direct backward gradient removes the gain on all three seeds, short switches show gradient direction drives the gain over norm alone, and unlike softmax Transformers in SATFormer, negative gate signs account for $25.6\%$ of the total $v_0$ reduction in KDA ($3/3$ seeds).
+    \item \textbf{Exact inference-only decode acceleration and negative-result reporting (\S\ref{sec:ablation}, \S\ref{sec:decode}, \S\ref{sec:limitations}):} We derive exact scalar-factored QK-Norm MLA absorption (\texttt{FastKDADecoder}), reaching $2{,}830.4\text{ tok/s}$ ($5.14\times$ over eager) for batched ($B=16$) 16K serving of 164M AnchorKDA on an RTX~4090 with $\le 2.77 \times 10^{-5}$ FP32 logit error. Throughout, we report negative results openly: HellaSwag ties, weak base-model NIAH exact match, inconsistent interference and distant-recall signs, small-model transfer limits, and exact checkpoint SHA-256 provenance.
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+\paragraph{Hybrid Linear-Attention Architectures.}
+Gated DeltaNet \cite{yang2024gdn} combines Mamba-style decay with the delta rule and forms the recurrent backbone of Qwen3-Next \cite{qwen2025next}. Kimi-Linear \cite{kimi2025linear} extends this to per-channel decay (KDA) interleaved 3:1 with NoPE MLA \cite{deepseek2024v2}, while Gated DeltaNet-2 \cite{gdn2_2026} decouples erase and write parameterizations. Our experiments use compact dense local implementations modeled on Kimi-Linear and Qwen3-Next under matched compute; they differ in scale, GQA or partial-RoPE choices, and training data from production releases.
+
+\paragraph{Cross-Layer Value Residuals.}
+Passing layer-0 values to deeper softmax attention layers was introduced by ResFormer \cite{zhou2024resformer}, which also noted larger first-layer value gradients and tested doubling the first-layer learning rate (\S4.3). Subsequent work added input-dependent per-token, per-head gating in SATFormer \cite{satformer2026} (which derives the direct gradient through the value path and compares signed $\tanh$ against ReLU, finding lower Transformer loss with ReLU), multi-head gated value residuals in MGVR \cite{mgvr2026}, and all-to-all cross-layer KV mixing in WhiteMatter \cite{zhang2026whitematter}. In linear RNNs, RWKV-7 \cite{peng2025rwkv7} (Eqs.\ 8--10) blends first-layer values $v_0$ into deeper delta-rule states with a token-dependent convex gate ($\in [0,1]$), and Cerruti et al.\ \cite{cerruti2026routing} (\S\S4--5) study zero-initialized cross-layer value routing in DeltaNet and Gated DeltaNet. Neither gated early-value reuse nor its direct backward gradient is our invention. Our scope is narrower: evaluating a \emph{signed, zero-initialized, per-head additive} $v_0$ residual ($\tanh(W_{v_0} h + b_{v_0}) \odot v^{(0)}$) inside 3:1 KDA-MLA and GDN-Attention hybrids, measuring post-training gate sensitivity, and separating backward gradient direction from magnitude under matched initialization (\S\ref{sec:feedback}). While recurrent layers maintain $\mathcal{O}(1)$ state per layer, sparse full-attention layers still keep an $\mathcal{O}(L)$ KV or latent cache.
+
+\paragraph{Log-$N$ Scaling and Negative-Eigenvalue Recurrences.}
+Entropy-stabilizing query scaling with sequence length was introduced by Su \cite{su2021logn} and analyzed for NoPE length generalization by Wang et al.\ \cite{wang2024nope}. Nakanishi \cite{nakanishi2025ssmax} introduced learnable per-head affine log-scaling $s_h \log n + b_h$ (SSMax, Eq.\ 4), which directly precedes our reference-anchored query multiplier (Eq.~\ref{eq:logn}), and Hayase \& Karakida \cite{invtemp2026} unified $\sqrt{\log N}$, $\log N$, and $(\log N)^2$ inverse-temperature scaling laws. Expanding delta-rule write rates to $\beta \in (0, 2)$ for negative transition eigenvalues was established by Grazzi et al.\ \cite{grazzi2025negative}. The direct precedent for our fixed inference control is Qwen-7B \cite{qwenlogn}, which applies $\max(1,\log t/\log L_{\rm train})$. We use one-based positions and add one to both log arguments so the multiplier equals one through the training length. We call this rule fixed Log-$N$.
+
+\section{Method: AnchorKDA and AnchorGDN}
+\label{sec:method}
+We build on our local 3:1 Kimi-KDA hybrid, where each 4-layer block places three per-channel KDA layers around one middle-sandwiched NoPE Gated MLA layer with compressed latent $c_{\text{kv}} \in \mathbb{R}^{d/2}$. Baseline and augmented models share identical vocabulary and backbone components: tied GPT-2 BPE embeddings ($V=50{,}304$), RMSNorm, SwiGLU FFNs with width rounded up to a multiple of 8 ($\lceil \frac{8}{3} d \rceil_8 \in \{688, 1368, 2048\}$ for $d \in \{256, 512, 768\}$), 4-tap causal depthwise SiLU convolutions, per-channel low-rank decay $\alpha_t \in (0,1)^{H \times d_k}$, head RMSNorm, and sigmoid output gates. Deterministic factories using scoped RNG initialization (\texttt{torch.random.fork\_rng}) are exported in \texttt{anchor\_kda.py} (\texttt{use\_novelty=False}, \texttt{logn\_ref\_len=1024}).
+
+\subsection{Zero-Init Signed Token-Gated \texorpdfstring{$v_0$}{v0} Residual}
+Let $v^{(0)} \in \mathbb{R}^{B \times H \times L \times d_v}$ be the post-convolution value tensor of the first recurrent layer ($l=0$). In every subsequent recurrent layer $l > 0$, we add a signed, per-token, per-head gated residual from $v^{(0)}$:
+\begin{equation}
+\label{eq:v0}
+    v^{(l)}_t = v^{(l)}_{\text{raw},t} + \tanh\!\left(W^{(l)}_{v_0} h^{(l)}_t + b^{(l)}_{v_0}\right) \odot v^{(0)}_t,
+    \qquad W^{(l)}_{v_0} = \mathbf{0},\; b^{(l)}_{v_0} = \mathbf{0} \text{ at init.}
+\end{equation}
+Here $W^{(l)}_{v_0} \in \mathbb{R}^{H \times d}$ projects the RMS-normalized hidden state, and $\tanh(\cdot) \in (-1, 1)$ permits both addition and subtraction along the layer-0 value direction. Only Eq.~\eqref{eq:v0} is strictly identity-initialized at step 0. It adds $H(d+1)$ parameters per subsequent recurrent layer ($+32{,}832$ at 68M) and zero persistent inference state, since $v^{(0)}_t$ is recomputed on each step.
+
+\subsection{Reference-Anchored Learnable \texorpdfstring{Log-$N$}{Log-N} Query Scaling}
+In each sparse full-attention (NoPE MLA or Gated Attention) layer, we scale QK-normalized queries $q_{h,t}$ at 1-indexed position $t$ by a clipped affine function of the log-position ratio relative to $L_{\text{ref}} = 1{,}024$, closely related to SSMax \cite{nakanishi2025ssmax}:
+\begin{equation}
+\label{eq:logn}
+    \tilde{q}_{h,t} = q_{h,t} \cdot \mathrm{clamp}\!\left(1 + \alpha_h \left(\frac{\log(t + 1)}{\log(L_{\text{ref}} + 1)} - 1\right),\; 0.5,\; 2.5\right),
+    \qquad \alpha_h = 0.5 \text{ at init.}
+\end{equation}
+Here $\alpha_h$ is a learnable per-head linear coefficient, not an exponent. At $\alpha_h = 0.5$, $1 + 0.5(r - 1)$ is the first-order Taylor approximation to $\sqrt{r}$ around $r = \log(t+1)/\log(L_{\text{ref}}+1) = 1$. At $t=1$, the initial multiplier is $\approx 0.55$, so Eq.~\eqref{eq:logn} starts conservatively rather than as an identity map. It adds 8, 24, or 48 scalars at 20M, 68M, and 164M. At inference we also test replacing Eq.~\eqref{eq:logn} with $\max(1,r)$ at every position, which alters in-range scaling as well as extrapolation for learned heads.
+
+\subsection{Experimental Factor: Negative-Eigenvalue Write Rates (\texorpdfstring{$\beta \in (0, 2)$}{beta in (0,2)})}
+Our local Kimi-KDA and Qwen-GDN baselines set $\beta_t = \sigma(z_t) \in (0, 1)$ with bias $-0.5$ ($\sigma(-0.5) \approx 0.378$). Following \cite{grazzi2025negative}, we test $\beta_t = 2\,\sigma(z_t) \in (0, 2)$ with bias $-1.2$ ($2\sigma(-1.2) \approx 0.463$ at zero pre-bias input, $+22.6\%$ higher than $\sigma(-0.5)$):
+\begin{equation}
+\label{eq:beta}
+    S_t = \left(I - \beta_t k_t k_t^\top\right)\operatorname{Diag}(\alpha_t)\, S_{t-1} + \beta_t k_t v_t^\top,
+    \qquad \beta_t = 2\,\sigma(z_t) \in (0, 2).
+\end{equation}
+For unit-normalized $k_t$, $(I - \beta_t k_t k_t^\top)$ has eigenvalue $1 - \beta_t \in (-1, 1)$ along $k_t$. Because the projection weights of $z_t$ are randomly initialized, fresh 20M, 68M, and 164M models already produce $\beta_t > 1$ on $1.03\%$, $2.80\%$, and $2.22\%$ of writes at step 0 ($1.86\%$ for AnchorGDN; \texttt{paper/\allowbreak mechanism\_analysis.json}). Both \texttt{fla.ops.kda.\allowbreak chunk\_kda} and \texttt{fla.ops.\allowbreak gated\_delta\_rule} support $\beta \in (0, 2)$ natively; against an FP32 reference at $B=2, H=4, L=128, d=32$, forward \texttt{bf16} max absolute error is $0.01316$ for KDA and $0.00454$ for GDR, with finite backward gradients.
+
+Across all three additions, total parameter overhead is $+0.026\%$ at 20M ($+5{,}148$), $+0.049\%$ at 68M ($+32{,}856$), and $+0.062\%$ at 164M ($+101{,}556$). Because removing $\beta \in (0,2)$ in our 40M-token ablation matches language modeling within $0.0019\text{ bpb}$ across all 7 horizons (\S\ref{sec:ablation}), we treat $\beta \in (0,2)$ as a secondary experimental factor rather than a required driver of LM gains.
+
+\section{Experimental Protocol}
+\label{sec:protocol}
+\paragraph{Dataset and Split Hygiene.}
+All GPU runs stream an equal 50/50 mixture of Python code (\texttt{codeparrot/\allowbreak codeparrot-clean}) and English educational text (\texttt{HuggingFaceFW/\allowbreak fineweb-edu}, \texttt{sample-10BT}). Text is tokenized with GPT-2 BPE ($V = 50{,}304$, \texttt{uint16}) and sampled randomly with replacement at $L_{\text{ref}} = 1{,}024$. Train/validation splits hash repository names (code) or document IDs (English) via MD5, reserving $2.5\text{M}$--$3.0\text{M}$ validation tokens per domain. In GPU pretraining scripts, rows missing metadata keys fall back to file paths or process-level \texttt{hash(\allowbreak text[:64])}. For the identical-target checkpoint evaluation (\S\ref{sec:causal}), we enforce strict metadata-only MD5 filtering with no fallback. We did not run cross-repository deduplication or benchmark decontamination.
+
+\paragraph{Models, Scale Ladder, and Optimizers.}
+All pretraining runs use $L_{\text{ref}} = 1{,}024$, effective batch size $32{,}768$ tokens per step, \texttt{bf16} autocast with \texttt{torch.compile} and FLA Triton kernels, cosine learning-rate decay to $5\%$ with up to 400 warmup steps, and gradient clipping at $1.0$:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+    \item \textbf{20M ($8\text{L}, d=256, 4\text{H}$):} $19.89\text{M}$--$19.90\text{M}$ params ($7.0\text{M}$ non-emb), $300\text{M}$ tokens ($15.1$ tok/param), Muon $\text{lr}=1.5\times 10^{-2}$, AdamW $\text{lr}=2.5\times 10^{-3}$.
+    \item \textbf{68M ($12\text{L}, d=512, 8\text{H}$):} $67.61\text{M}$--$67.64\text{M}$ params ($41.9\text{M}$ non-emb), $1.0\text{B}$ tokens ($14.8$ tok/param), Muon $\text{lr}=1.5\times 10^{-2}$, AdamW $\text{lr}=2.0\times 10^{-3}$, across two seeds (\texttt{42}, \texttt{137}) for KDA and AnchorKDA, plus local Qwen-GDN ($66.86\text{M}$), AnchorGDN ($66.89\text{M}$), and Transformer++ NoPE ($67.55\text{M}$, $\text{FFN}=1{,}584$, full MHA without RoPE, YaRN, or Log-$N$).
+    \item \textbf{164M ($16\text{L}, d=768, 12\text{H}$):} $163.96\text{M}$--$164.06\text{M}$ params ($125.3\text{M}$ non-emb), $1.5\text{B}$ tokens ($9.1$ tok/param), Muon $\text{lr}=1.2\times 10^{-2}$, AdamW $\text{lr}=1.5\times 10^{-3}$.
+\end{itemize}
+Primary runs use hybrid Muon+AdamW \cite{jordan2024muon}. We also run a pure PyTorch AdamW check ($\text{lr}=10^{-3}$, $\beta=(0.9,0.95)$, $\text{wd}=0.1$) at 68M for 80M tokens. Because three model sizes with one token budget each do not define a compute-optimal envelope \cite{hoffmann2022chinchilla}, we treat this as a controlled three-scale study rather than a scaling law fit.
+
+\paragraph{Evaluation Suite and Statistical Scope.}
+Each GPU run evaluates five groups of metrics. First, we measure \textbf{corpus-average approximate \texttt{bpb}} over at least $262{,}144$ non-overlapping validation tokens per horizon across $1\text{K}, 4\text{K}, 8\text{K}, 16\text{K}$ Code ($N=256, 64, 32, 16$ chunks) and $1\text{K}, 4\text{K}, 8\text{K}$ English ($N=256, 64, 32$). Chunk NLL is divided by whole-corpus bytes per token (a common denominator within each horizon). Reported $t = \overline{\Delta}/\text{SE}(\Delta)$ values are conditional chunk-level paired $t$-statistics for a single run ($\text{df}=N-1$) and do not reflect seed variance. Second, we score \textbf{public zero-shot benchmarks} on the first 500 items each of LAMBADA-OpenAI \cite{paperno2016lambada} (extended in \S\ref{sec:causal} to all 5,153 test items with exact McNemar tests) and HellaSwag \cite{zellers2019hellaswag} ($\text{acc}_{\text{norm}}$, using a custom context+ending prompt without the \texttt{lm-eval-harness} activity label). Third, we run \textbf{two-shot prompted NIAH} (90 cases per length). Fourth, we run a \textbf{supervised $S_3$ state-tracking probe} (120--150 fine-tuning steps; 6-way chance $=16.7\%$, parity-only ceiling $=33.3\%$). Fifth, we record \textbf{logical persistent tensor-state size} ($\text{MiB} = \text{bytes}/1024^2$ at $B=1$) across mixed cache dtypes in \texttt{eval\_suite.py}, excluding allocator workspace peaks.
+
+\section{Three-Scale Study (\texorpdfstring{20M $\to$ 68M $\to$ 164M}{20M -> 68M -> 164M}) \& Cross-Hybrid Transfer}
+\label{sec:scaling}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{68M 1.0B-Token Architecture Comparison} (local implementations, RTX 4090, $262\text{K}$ held-out tokens/horizon). Conditional chunk paired $t$-statistics compare each same-host model against Kimi-KDA (\texttt{s42}); cross-host AnchorGDN (\texttt{s42}) reports raw $\Delta\text{bpb}$ vs.\ Qwen-GDN (\texttt{s42}).}
+\label{tab:stage3}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Model (Seed)} & \textbf{Code 1K} & \textbf{Code 8K} & \textbf{Code 16K ($t$)} & \textbf{Eng 8K ($t$)} & \textbf{LAMBADA (500)} & \textbf{MiB / tok/s} \\
+\midrule
+\textbf{AnchorKDA (s42)} & $\mathbf{0.6164}$ & $\mathbf{0.5090}$ & $\mathbf{0.5730}$ ($-11.0$) & $\mathbf{1.0971}$ ($-22.2$) & $\mathbf{16.4\%}$ ($\mathbf{628}$) & $\mathbf{48.6}$ / $99.0\text{K}$ \\
+\textbf{AnchorKDA (s137)} & $0.6167$ & $0.5136$ & $0.5872$ ($-9.7$) & $1.1027$ ($-16.4$) & $15.6\%$ ($810$) & $\mathbf{48.6}$ / $99.1\text{K}$ \\
+Kimi-KDA (s42, ref) & $0.6242$ & $0.5522$ & $0.6614$ (---) & $1.1262$ (---) & $13.6\%$ ($1{,}322$) & $48.6$ / $99.5\text{K}$ \\
+Kimi-KDA (s137) & $0.6250$ & $0.5506$ & $0.6563$ ($-1.4$) & $1.1245$ ($-2.6$) & $14.4\%$ ($1{,}492$) & $48.6$ / $100.3\text{K}$ \\
+Qwen-GDN (s42) & $0.6329$ & $0.6628$ & $0.8194$ ($+11.7$) & $1.1859$ ($+27.7$) & $12.2\%$ ($1{,}500$) & $144.6$ / $111.2\text{K}$ \\
+Transformer++ NoPE & $0.6597$ & $3.1025$ & $3.6201$ ($+25.1$) & $2.4177$ ($+56.0$) & $11.8\%$ ($2{,}285$) & $576.0$ / $137.0\text{K}$ \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Cross-hybrid transfer (separate RTX 4090 host; parentheses show $\Delta\text{bpb}$ vs.\ Qwen-GDN s42):}} \\
+\textbf{AnchorGDN (s42)} & $0.6267$ & $0.5861$ & $0.6979$ ($-0.1215$) & $1.1464$ ($-0.0395$) & $12.4\%$ ($1{,}383$) & $144.6$ / $79.8\text{K}^*$ \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+
+\raggedright\scriptsize{State is logical tensor payload in \texttt{MiB} at $16\text{K}$ ($B=1$). $^*$Cross-host speed is not directly comparable; on a same-host matched 80M-token pair, AnchorGDN ran at $82.2\text{K}$ vs.\ Qwen-GDN $81.2\text{K}$ tok/s ($+1.2\%$) and $9.00$ vs.\ $8.99\text{ GiB}$ peak VRAM.}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig2_68m_showdown_pareto.png}
+    \caption{\textbf{68M 1.0B-Token Architecture Comparison.} (A) Context extrapolation $1\text{K}\to 16\text{K}$ on a $\log_2$ horizon axis (cross-host AnchorGDN marked with $^*$); Transformer++ NoPE lacks RoPE/YaRN/Log-$N$ controls and degrades past 1K. (B) Train-loop GPU spend vs.\ lightweight 16-batch 1K validation loss for both seeds (\texttt{s42} and \texttt{s137}). (C) Logical persistent tensor state at 16K ($B=1$, \texttt{MiB}).}
+    \label{fig:showdown}
+\end{figure}
+
+\paragraph{68M 1.0B-Token Comparison.}
+Table~\ref{tab:stage3} and Figure~\ref{fig:showdown} compare four local 68M architectures trained for 1.0B tokens on an RTX~4090. Both AnchorKDA seeds achieve lower held-out approximate \texttt{bpb} than both Kimi-KDA seeds on all 7 horizons ($14/14$ chunk-paired comparisons vs.\ Kimi-KDA \texttt{s42}, $t = -5.0$ to $-22.2$). On matched seed \texttt{s137}, Code 16K improves by $-0.0691\text{ bpb}$ ($0.6563 \to 0.5872$). Training throughput changes by $-0.54\%$ on \texttt{s42} and $-1.22\%$ on \texttt{s137} (mean $-0.88\%$), with peak VRAM essentially unchanged ($9.77$ vs.\ $9.76\text{ GiB}$).
+
+Interpolating the lightweight 16-batch 1K code curve (Figure~\ref{fig:showdown}B) gives mixed cost savings across seeds. On seed \texttt{s42}, AnchorKDA reaches the final curve loss of Kimi-KDA (\texttt{s42}) at $\$2.20$ vs.\ $\$2.48$ ($-11.4\%$), Qwen-GDN at $\$2.10$ vs.\ $\$2.22$ ($-5.5\%$), and Transformer++ NoPE at $\$1.66$ vs.\ $\$1.80$ ($-7.9\%$). On seed \texttt{s137}, AnchorKDA matches Kimi-KDA (\texttt{s137}) at $\$2.32$ vs.\ $\$2.47$ ($-6.1\%$) and Transformer++ NoPE at $\$1.77$ ($-1.7\%$), but reaches Qwen-GDN's endpoint at $\$2.35$ ($+5.5\%$ above $\$2.22$), reflecting seed noise on a 16-batch probe.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Three-Scale Training Study ($20\text{M} \to 68\text{M} \to 164\text{M}$) and Plain-AdamW Check.} Every run is listed individually. Conditional chunk paired $t$-statistics compare against each group's Kimi-KDA baseline (\texttt{s42} for both 68M Muon seeds). HellaSwag reports exact raw-JSON $\text{acc}_{\text{norm}}$ (500 items, item SE $\approx 2.1\%$).}
+\label{tab:scaling}
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+\textbf{Scale/Opt} & \textbf{Model (Seed)} & \textbf{C-1K} & \textbf{C-4K} & \textbf{C-8K} & \textbf{C-16K ($t$)} & \textbf{E-8K ($t$)} & \textbf{LAMB (500)} & \textbf{HS} \\
+\midrule
+20M / Muon & Kimi-KDA (s42) & $0.7736$ & $0.7603$ & $0.7124$ & $0.8621$ & $1.2978$ & $7.4\%$ ($8.1\text{k}$) & $34.8\%$ \\
+($300\text{M}$) & \textbf{AnchorKDA (s42)} & $\mathbf{0.7653}$ & $\mathbf{0.7305}$ & $\mathbf{0.6424}$ & $\mathbf{0.7203}$ ($-14.3$) & $\mathbf{1.2485}$ ($-19.2$) & $\mathbf{9.8\%}$ ($\mathbf{5.4\text{k}}$) & $\mathbf{35.0\%}$ \\
+\midrule
+68M / Muon & Kimi-KDA (s42) & $0.6242$ & $0.6049$ & $0.5522$ & $0.6614$ & $1.1262$ & $13.6\%$ ($1{,}322$) & $35.6\%$ \\
+($1.0\text{B}$) & Kimi-KDA (s137) & $0.6250$ & $0.6017$ & $0.5506$ & $0.6563$ ($-1.4$) & $1.1245$ ($-2.6$) & $14.4\%$ ($1{,}492$) & $35.0\%$ \\
+ & \textbf{AnchorKDA (s42)} & $\mathbf{0.6164}$ & $\mathbf{0.5819}$ & $\mathbf{0.5090}$ & $\mathbf{0.5730}$ ($-11.0$) & $\mathbf{1.0971}$ ($-22.2$) & $\mathbf{16.4\%}$ ($\mathbf{628}$) & $34.0\%$ \\
+ & \textbf{AnchorKDA (s137)} & $0.6167$ & $0.5832$ & $0.5136$ & $0.5872$ ($-9.7$) & $1.1027$ ($-16.4$) & $15.6\%$ ($810$) & $\mathbf{35.8\%}$ \\
+\midrule
+164M / Muon & Kimi-KDA (s42) & $0.5465$ & $0.5274$ & $0.4809$ & $0.5729$ & $1.0571$ & $16.6\%$ ($548$) & $\mathbf{37.6\%}$ \\
+($1.5\text{B}$) & \textbf{AnchorKDA (s42)} & $\mathbf{0.5394}$ & $\mathbf{0.5140}$ & $\mathbf{0.4587}$ & $\mathbf{0.5304}$ ($-8.7$) & $\mathbf{1.0349}$ ($-20.4$) & $\mathbf{21.0\%}$ ($\mathbf{295}$) & $36.2\%$ \\
+\midrule
+68M / AdamW & Kimi-KDA (s42) & $0.8574$ & $0.8272$ & $0.7460$ & $0.8627$ & $1.3432$ & $4.0\%$ ($15.9\text{k}$) & $\mathbf{31.6\%}$ \\
+($80\text{M}$) & \textbf{AnchorKDA (s42)} & $\mathbf{0.8330}$ & $\mathbf{0.7998}$ & $\mathbf{0.7088}$ & $\mathbf{0.7970}$ ($-11.6$) & $\mathbf{1.3137}$ ($-26.8$) & $\mathbf{8.2\%}$ ($\mathbf{6.9\text{k}}$) & $31.0\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig1_scaling_law.png}
+    \caption{\textbf{Three-Scale Training Study ($20\text{M} \to 68\text{M} \to 164\text{M}$).} Across an $8.2\times$ total ($18\times$ non-embedding) parameter span, AnchorKDA lowers 16K Code and 8K English approximate \texttt{bpb} at all three scales (individual 68M seeds plotted as markers). Panel C shows 500-item LAMBADA-OpenAI accuracy ($\pm 1$ item SE) and geometric-mean word PPL; full 5,153-item McNemar tests appear in \S\ref{sec:causal} and Figure~\ref{fig:tier_a}D.}
+    \label{fig:scaling}
+\end{figure}
+
+\paragraph{Three-Scale Study and Cross-Hybrid Transfer.}
+Table~\ref{tab:scaling} and Figure~\ref{fig:scaling} summarize the full scale ladder. AnchorKDA lowers held-out approximate \texttt{bpb} over local Kimi-KDA in all 28 Muon comparisons ($t = -5.0$ to $-22.2$) and all 7 plain-AdamW comparisons ($t = -11.6$ to $-30.0$). At 164M, Code 16K drops by $-0.0425\text{ bpb}$ ($t=-8.7$) at nearly identical throughput ($41.16\text{K}$ vs.\ $41.27\text{K}$ tok/s, $-0.28\%$) and peak VRAM ($8.40$ vs.\ $8.38\text{ GiB}$).
+
+Applying the exact same three additions to local 3:1 Qwen-GDN (AnchorGDN, $+0.049\%$ params, identical $144.6\text{ MiB}$ 16K state) produces matching gains. At 1.0B tokens, Code \texttt{bpb} falls by $-0.0062$, $-0.0345$, $-0.0767$, and $-0.1215$ across 1K, 4K, 8K, and 16K ($0.8194 \to 0.6979$), while English falls by $-0.0073$, $-0.0224$, and $-0.0395$ across 1K, 4K, and 8K. On a same-host matched 80M-token pair, AnchorGDN beats Qwen-GDN on all 7 horizons ($t = -10.8$ to $-22.2$) at $82.2\text{K}$ vs.\ $81.2\text{K}$ tok/s. Across both hybrid families, the augmentation lowers held-out loss on all 42 logged paired horizon comparisons (repeated evaluations across six training pairs, not 42 independent runs).
+
+\section{Controlled 68M Ablations and Optimizer Check}
+\label{sec:ablation}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{68M Stepwise Ablation and Learning-Rate Check} ($40\text{M}$ tokens/run on NVIDIA A40, $262\text{K}$ held-out tokens/horizon). Conditional chunk paired $t$-statistics compare against \texttt{01\_kimi\_lr1x}. Variant \texttt{08} ran in a separate A40 session.}
+\label{tab:ablation}
+\scriptsize
+\setlength{\tabcolsep}{4.0pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Variant} & \textbf{Code 1K} & \textbf{Code 8K} & \textbf{Code 16K} ($t$) & \textbf{Eng 8K} ($t$) & \textbf{$S_3$ L=64$^\dagger$} & \textbf{tok/s} \\
+\midrule
+\texttt{01} Kimi-KDA ($1.0\times$ LR, ref) & $0.9018$ & $0.9195$ & $0.8200$ (---) & $1.3660$ (---) & $14.1\%$ & $45.4\text{K}^*$ \\
+\texttt{02} $+$ $\beta\in(0,2)$ only & $0.9008$ & $0.9316$ & $0.8385$ ($+5.8$) & $1.3723$ ($+10.8$) & $14.1\%$ & $51.6\text{K}$ \\
+\texttt{03} $+$ $\beta\in(0,2)$ $+$ Gated $v_0^\ddagger$ & $0.8882$ & $0.8840$ & $0.7682$ ($-11.1$) & $1.3441$ ($-21.9$) & $21.9\%$ & $51.2\text{K}$ \\
+\texttt{04} \textbf{AnchorKDA} ($+$ Log-$N$) & $\mathbf{0.8876}$ & $0.8732$ & $0.7469$ ($-12.8$) & $1.3421$ ($-19.9$) & $\mathbf{39.1\%}$ & $51.1\text{K}$ \\
+\texttt{08} AnchorKDA without $\beta\in(0,2)$ & $0.8878$ & $\mathbf{0.8716}$ & $0.7460$ & $1.3421$ & $13.7\%$ & $45.1\text{K}^*$ \\
+\texttt{05} AnchorKDA+Nov+$x_0$ & $0.8884$ & $0.8723$ & $\mathbf{0.7445}$ ($-13.5$) & $\mathbf{1.3418}$ ($-23.0$) & $14.1\%$ & $49.3\text{K}$ \\
+\midrule
+\texttt{06} Kimi-KDA ($0.5\times$ LR) & $0.9361$ & $0.9534$ & $0.8485$ ($+7.9$) & $1.4012$ ($+43.4$) & $14.1\%$ & $52.4\text{K}$ \\
+\texttt{07} Kimi-KDA ($1.5\times$ LR, sweep max) & $0.8997$ & $0.9143$ & $0.8141$ ($-2.9$) & $1.3630$ ($-4.7$) & $14.1\%$ & $52.3\text{K}$ \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+
+\raggedright\scriptsize{$^*$Includes first-run \texttt{torch.compile} JIT warmup (warm Kimi-KDA is $52.3\text{K}$ tok/s, putting \texttt{04} at $-2.2\%$). $^\dagger$120-step probe (\texttt{08} logs $N=256$; the earlier ablation JSON omits \texttt{eval\_n}, values align with $N=64$; chance $=16.7\%$). $^\ddagger$\textbf{RNG-shift disclosure:} In this run, instantiating \texttt{nn.Linear} for $v_0$ advanced PyTorch's RNG before \texttt{.zero\_()}, shifting 102 shared initial weights between \texttt{02} and \texttt{03} (whereas \texttt{03} $\to$ \texttt{04} Log-$N$ matched $205/205$ shared tensors identically). The current implementation isolates optional projection init; historical runs retain this confound.}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig3_ablation_and_adamw.png}
+    \caption{\textbf{Controlled 68M Ablations.} (A) Stepwise Code 16K $\Delta\text{bpb}$ vs.\ Kimi-KDA $1.0\times$ LR ($N=16$ chunks) and 3-point LR check ($^\dagger$see Table~\ref{tab:ablation} RNG-shift note; $^*$separate A40 session). (B) $2\times 2$ factor check ($\beta\in(0,2) \times \{v_0+\text{Log-}N\}$) on the 120-step $S_3$ probe. (C) Plain-AdamW (80M tokens, no Muon) deltas across all 7 horizons.}
+    \label{fig:ablation}
+\end{figure}
+
+Table~\ref{tab:ablation} and Figure~\ref{fig:ablation} isolate three effects at 40M--80M tokens. First, enabling $\beta \in (0,2)$ alone (\texttt{02}) hurts long-context language modeling, raising Code \texttt{bpb} by $+0.0034$, $+0.0121$, and $+0.0184$ at 4K, 8K, and 16K and English 8K by $+0.0063$. Conversely, removing $\beta \in (0,2)$ from AnchorKDA (\texttt{08}) matches the full recipe within $0.0019\text{ bpb}$ across all 7 horizons ($\max |\Delta| = 0.00185\text{ bpb}$), pointing to $(v_0 + \text{Log-}N)$ as the source of the LM gain.
+
+Second, across the three-point learning-rate sweep ($0.5\times, 1.0\times, 1.5\times$), AnchorKDA at $1.0\times$ still outperforms Kimi-KDA at $1.5\times$ by $-0.0672\text{ bpb}$ at 16K. Third, under pure PyTorch AdamW (Figure~\ref{fig:ablation}C), AnchorKDA improves all 7 horizons ($t = -11.6$ to $-30.0$, Code 16K $\Delta = -0.0657\text{ bpb}$), showing the gain is not specific to Muon. Because this ablation did not include standalone $v_0$-only or Log-$N$-only training runs and carried the \texttt{02}$\to$\texttt{03} RNG shift noted in Table~\ref{tab:ablation}, we next examine inference interventions on intact trained checkpoints (\S\ref{sec:causal}) and matched-initialization 200M training runs (\S\ref{sec:feedback}).
+
+\section{What Changes at Inference Time?}
+\label{sec:causal}
+We compare predictions on fixed targets and intervene on frozen checkpoints. These tests measure dependence on a component after training. The original 1B--1.5B training runs used different random draws for some shared weights, so differences between checkpoints may also reflect initialization. All evaluations in this section ran in FP32 on one NVIDIA RTX~4090 using the five intact checkpoints whose hashes are listed in \S\ref{sec:limitations}.
+
+\subsection{Identical-Target \texorpdfstring{$1\text{K}\to 16\text{K}$}{1K -> 16K} Evaluation and Fixed \texorpdfstring{Log-$N$}{Log-N} Control}
+We score the exact same final 512 next-token targets in each of ten disjoint packed spans per domain. Input lengths of 1,024 to 16,384 include the teacher-forced portion of the target. We divide each span's total loss in bits by its exact target UTF-8 byte count and average across spans. The 95\% intervals use 10,000 paired bootstrap resamples of spans; they condition on the trained checkpoints and do not capture training-seed variation. Packed spans may contain document boundaries.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Identical-Target Exact-Byte \texttt{bpb} ($1\text{K}\to 16\text{K}$) and Inference-Time Log-$N$ Controls} (10 disjoint held-out 16K spans/domain, exact same final 512 targets). $D(16\text{K}) = (\text{Anchor}_{16\text{K}} - \text{Anchor}_{1\text{K}}) - (\text{Kimi}_{16\text{K}} - \text{Kimi}_{1\text{K}})$ is difference-in-differences with 95\% paired bootstrap CI.}
+\label{tab:a1_a3}
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+\textbf{Pair / Domain} & \textbf{Condition} & \textbf{1K} & \textbf{4K} & \textbf{8K} & \textbf{16K} & \textbf{16K $\Delta$ vs.\ Unscaled Kimi} \\
+\midrule
+68M (s137) & Kimi-KDA & $0.5632$ & $0.5970$ & $0.6536$ & $0.7013$ & $+0.0000$ \\
+Code & Kimi with transplanted slopes & $0.5639$ & $0.5788$ & $0.6070$ & $0.6254$ & $-0.0759$ \\
+$D_{16K}=-0.0937$ & Kimi with fixed Log-N & $0.5632$ & $0.5745$ & $0.5949$ & $0.6072$ & $-0.0942$ \\
+CI $[-0.119, -0.069]$ & AnchorKDA (learned) & $0.5459$ & $0.5516$ & $0.5709$ & $0.5904$ & $-0.1109$ \\
+ & AnchorKDA (fixed replacement) & $0.5502$ & --- & $0.5611$ & $0.5707$ & $-0.1306$ \\
+\midrule
+68M (s137) & Kimi-KDA & $1.0900$ & $1.0888$ & $1.1188$ & $1.1426$ & $+0.0000$ \\
+English & Kimi with transplanted slopes & $1.0907$ & $1.0742$ & $1.1000$ & $1.1213$ & $-0.0213$ \\
+$D_{16K}=-0.0367$ & Kimi with fixed Log-N & $1.0900$ & $1.0706$ & $1.0909$ & $1.1089$ & $-0.0338$ \\
+CI $[-0.059, -0.018]$ & AnchorKDA (learned) & $1.0787$ & $1.0589$ & $1.0765$ & $1.0947$ & $-0.0479$ \\
+ & AnchorKDA (fixed replacement) & $1.0868$ & --- & $1.0644$ & $1.0798$ & $-0.0628$ \\
+\midrule
+164M (s42) & Kimi-KDA & $0.5052$ & $0.5302$ & $0.5653$ & $0.6129$ & $+0.0000$ \\
+Code & Kimi with transplanted slopes & $0.5056$ & $0.5208$ & $0.5396$ & $0.5592$ & $-0.0537$ \\
+$D_{16K}=-0.0460$ & Kimi with fixed Log-N & $0.5052$ & $0.5161$ & $0.5282$ & $0.5385$ & $-0.0744$ \\
+CI $[-0.063, -0.029]$ & AnchorKDA (learned) & $0.5008$ & $0.5118$ & $0.5376$ & $0.5626$ & $-0.0503$ \\
+ & AnchorKDA (fixed replacement) & $0.5018$ & --- & $0.5190$ & $0.5249$ & $-0.0880$ \\
+\midrule
+164M (s42) & Kimi-KDA & $1.0159$ & $1.0171$ & $1.0461$ & $1.0672$ & $+0.0000$ \\
+English & Kimi with transplanted slopes & $1.0161$ & $1.0067$ & $1.0257$ & $1.0420$ & $-0.0253$ \\
+$D_{16K}=-0.0380$ & Kimi with fixed Log-N & $1.0159$ & $0.9986$ & $1.0118$ & $1.0237$ & $-0.0435$ \\
+CI $[-0.061, -0.020]$ & AnchorKDA (learned) & $1.0062$ & $0.9875$ & $1.0026$ & $1.0196$ & $-0.0477$ \\
+ & AnchorKDA (fixed replacement) & $1.0080$ & --- & $0.9849$ & $0.9933$ & $-0.0739$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/fig5_tier_a_causal.png}
+    \caption{\textbf{Checkpoint Interventions, Identical-Target 16K Scaling, FP32 Entropy, and Full-Split LAMBADA.} (A) Exact UTF-8 byte $\Delta\text{bpb}$ on identical final 512 targets at 16K for fixed Log-$N$ on unmodified Kimi-KDA, trained AnchorKDA (learned $\alpha_h$), and AnchorKDA with fixed Log-$N$. (B) Within-checkpoint interventions at 8K Code across all three augmented checkpoints. (C) Direct FP32 effective attended keys $N_{\text{eff}} = \exp(H)$ in the final sparse attention layer (Log-$N$ on vs.\ $\alpha = 0$). (D) Full 5,153-item LAMBADA-OpenAI test split with exact McNemar $p$-values.}
+    \label{fig:tier_a}
+\end{figure}
+
+Table~\ref{tab:a1_a3} and Figure~\ref{fig:tier_a}A compare inference rules on identical tokens. Both models show higher code loss at 16K than at 1K, with a smaller increase for AnchorKDA in both pairs (difference-in-differences $-0.0937$ and $-0.0460\text{ bpb}$). English loss for AnchorKDA dips at 4K before rising at 8K and 16K.
+
+The inference-time scaling rule drives much of the raw 16K gap. For Kimi-KDA, fixed Log-$N$ leaves in-range queries unchanged, yet recovers about 85\% of the 16K code gap and 70\% of the English gap at 68M. At 164M, fixed Log-$N$ on unmodified Kimi-KDA beats learned AnchorKDA on 16K code by $-0.0240\text{ bpb}$ (paired 95\% CI $[-0.0473,-0.0040]$). For AnchorKDA, replacing learned scaling everywhere also alters positions within 1K, raising 68M code loss from $0.5459$ to $0.5502$. Under the same fixed rule, AnchorKDA minus Kimi-KDA at 16K code is $-0.03646\text{ bpb}$ at 68M (95\% CI $[-0.0542,-0.0197]$) and $-0.01365\text{ bpb}$ at 164M ($[-0.0303,+0.0020]$, which includes zero). The corresponding English intervals are $[-0.0415,-0.0182]$ and $[-0.0463,-0.0180]$. Because multiple inference rules were examined on these spans, this comparison is exploratory.
+
+\subsection{Gate and Attention Interventions}
+\begin{table}[t]
+\centering
+\caption{\textbf{Within-Checkpoint Interventions at 8K Code.} Changes in 8K code \texttt{bpb} relative to each unperturbed checkpoint, with paired $t$ statistics over ten spans. Static per-head gates use the mean or signed RMS on a disjoint calibration set. Attention summaries average over heads and eight spans at the final query.}
+\label{tab:a2_a4}
+\scriptsize
+\setlength{\tabcolsep}{4.0pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Intervention / Metric ($8\text{K}$ Code)} & \multicolumn{2}{c}{\textbf{AnchorKDA 68M (\texttt{s137})}} & \multicolumn{2}{c}{\textbf{AnchorKDA 164M (\texttt{s42})}} & \multicolumn{2}{c}{\textbf{AnchorGDN 68M (\texttt{s42})}} \\
+\midrule
+Unperturbed (bpb) & \multicolumn{2}{c}{$0.5709$} & \multicolumn{2}{c}{$0.5376$} & \multicolumn{2}{c}{$0.7041$} \\
+Zero gate & $+0.6283$ & ($t=+18.9$) & $+0.9295$ & ($t=+13.9$) & $+0.6298$ & ($t=+17.1$) \\
+Static mean & $+0.0549$ & ($t=+6.8$) & $+0.0185$ & ($t=+5.2$) & $+0.1054$ & ($t=+9.8$) \\
+Signed RMS & $+0.0288$ & ($t=+4.9$) & $+0.0073$ & ($t=+3.5$) & $+0.1034$ & ($t=+10.1$) \\
+Lag 1 & $+0.1312$ & ($t=+9.1$) & $+0.0864$ & ($t=+4.1$) & $+0.1501$ & ($t=+11.1$) \\
+Lag 8 & $+0.2014$ & ($t=+7.6$) & $+0.1674$ & ($t=+6.1$) & $+0.1419$ & ($t=+11.8$) \\
+Lag 32 & $+0.1735$ & ($t=+6.5$) & $+0.1579$ & ($t=+4.6$) & $+0.1340$ & ($t=+17.4$) \\
+Sample past 32 & $+0.1590$ & ($t=+5.7$) & $+0.1211$ & ($t=+6.4$) & $+0.1438$ & ($t=+13.6$) \\
+Donor sequence & $+0.1010$ & ($t=+12.2$) & $+0.0730$ & ($t=+10.4$) & $+0.1142$ & ($t=+12.6$) \\
+Disable Log-N & $+0.0674$ & ($t=+6.7$) & $+0.0391$ & ($t=+5.8$) & $+0.0673$ & ($t=+6.3$) \\
+Uniform slope 0.5 & $+0.0095$ & ($t=+5.2$) & $-0.0071$ & ($t=-3.1$) & $+0.0115$ & ($t=+4.7$) \\
+Layer mean slope & $+0.0049$ & ($t=+4.0$) & $-0.0012$ & ($t=-0.9$) & $+0.0059$ & ($t=+3.8$) \\
+Fixed replacement & $-0.0098$ & ($t=-2.4$) & $-0.0186$ & ($t=-3.4$) & $-0.0279$ & ($t=-5.6$) \\
+Cap $\beta$ at 1 & $+0.0896$ & ($t=+9.1$) & $+0.0822$ & ($t=+10.2$) & $+0.0813$ & ($t=+7.4$) \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Final attention layer, learned scaling $\to$ no scaling}} \\
+Entropy (nats) & \multicolumn{2}{c}{$5.425 \to 6.223$} & \multicolumn{2}{c}{$5.466 \to 6.187$} & \multicolumn{2}{c}{$7.078 \to 7.469$} \\
+Mean $\exp(H)$ & \multicolumn{2}{c}{$433.6 \to 789.1$} & \multicolumn{2}{c}{$480.2 \to 812.5$} & \multicolumn{2}{c}{$1426.0 \to 1942.6$} \\
+Top-16 mass (\%) & \multicolumn{2}{c}{$39.3 \to 27.4$} & \multicolumn{2}{c}{$40.1 \to 29.1$} & \multicolumn{2}{c}{$14.0 \to 9.0$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:a2_a4} and Figure~\ref{fig:tier_a}B--C summarize interventions inside each trained checkpoint. Replacing the token gate by its calibration mean or signed RMS raises 8K code loss in all three models, though static values retain most of the benefit compared to zeroing the gate (which costs $+0.63$ to $+0.93\text{ bpb}$). A model trained from scratch with a static gate can adapt differently, which we test in \S\ref{sec:feedback}.
+
+To test token alignment without future leakage, we delay each gate by 1, 8, or 32 tokens, sample uniformly from up to 32 earlier positions (seed 2026 plus layer index, shared across heads, zero when history is unavailable), or substitute the suffix of one disjoint same-domain donor sequence. All five misaligned controls worsen 8K code loss in all three checkpoints; even a one-token delay costs $0.0864$--$0.1501\text{ bpb}$. An earlier within-block shuffle admitted future tokens and was discarded.
+
+For sparse attention scaling, setting a uniform $0.5$ slope improves 164M code loss at 8K but hurts both 68M checkpoints. Fixed Log-$N$ improves the 68M AnchorKDA checkpoint even though all 24 of its learned slopes are nonnegative, so negative slopes alone do not explain why fixed scaling helps. Disabling Log-$N$ ($\alpha=0$) inflates effective attended keys $N_{\text{eff}} = \exp(H)$ at $t=8{,}191$ by $1.82\times$ (68M), $1.69\times$ (164M), and $1.36\times$ (AnchorGDN), cuts top-16 attention mass by 5--12~pp, and worsens tail NLL by $+0.059$ to $+0.099$ nats (Figure~\ref{fig:tier_a}C).
+
+\subsection{Which Positions Benefit From Fixed Scaling?}
+\label{sec:slopes}
+We compare two ways to apply unit slope at inference (Table~\ref{tab:slopes}). The first preserves Eq.~\eqref{eq:logn} through position 1,024 and uses $r$ beyond 1K. The second uses $\max(1,r)$ everywhere, replacing in-range scaling by identity. Three additional controls modify learned slopes across the whole sequence: clipping negative slopes to zero, setting negative slopes to one, or setting the same number of nonnegative slopes in those layers to one (one random draw, seed 2026). All controls are exploratory on the same ten spans as Table~\ref{tab:a1_a3}.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Slope Controls at 16K.} Change in 16K \texttt{bpb} relative to learned AnchorKDA (negative improves). The first three columns leave 68M unchanged because all 24 learned slopes are nonnegative.}
+\label{tab:slopes}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Model and domain & Clip & Negatives to 1 & Random to 1 & Beyond 1K & Full replacement \\
+\midrule
+68M code & $+0.0000$ & $+0.0000$ & $+0.0000$ & $-0.0198$ & $-0.0197$ \\
+68M English & $+0.0000$ & $+0.0000$ & $+0.0000$ & $-0.0149$ & $-0.0149$ \\
+164M code & $-0.0058$ & $-0.0178$ & $-0.0129$ & $-0.0378$ & $-0.0377$ \\
+164M English & $-0.0015$ & $-0.0073$ & $-0.0061$ & $-0.0263$ & $-0.0262$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Changing only positions beyond 1K preserves all four original 1K scores while differing from full replacement at 16K by less than $0.0001\text{ bpb}$ on average (all four paired intervals contain zero). At 164M, all three negative slopes lie in layer 6. Setting them to one helps on code, but setting three nonnegative slopes in the same layer to one helps nearly as much (difference $-0.00496\text{ bpb}$ on code and $-0.00121$ on English). One random draw and ten spans offer limited evidence for a special role of negative slopes, while keeping the learned prefix avoids the in-range penalty.
+
+\subsection{Full Official LAMBADA-OpenAI Test Split (\texorpdfstring{$N = 5{,}153$}{N = 5,153})}
+To move past the 500-item stage slice, we evaluate all 5,153 official LAMBADA-OpenAI test items on the intact checkpoint pairs with exact two-sided McNemar tests and 10,000-resample paired bootstrap CIs (Figure~\ref{fig:tier_a}D). At 68M (\texttt{s137}), AnchorKDA reaches $17.76\%$ accuracy ($915/5{,}153$, word PPL $736.7$) versus $14.87\%$ for Kimi-KDA ($766/5{,}153$, PPL $1{,}388.1$, $1.88\times$ lower PPL). This is a $+2.89\text{ pp}$ gain (95\% CI $[+2.10, +3.69]$, 301 vs.\ 152 discordant wins, McNemar $p = 2.27 \times 10^{-12}$, $\Delta\text{NLL} = -0.6335$, CI $[-0.6774, -0.5900]$). At 164M (\texttt{s42}), AnchorKDA reaches $22.12\%$ ($1{,}140/5{,}153$, word PPL $302.3$) versus $19.12\%$ for Kimi-KDA ($985/5{,}153$, PPL $545.3$, $1.80\times$ lower PPL), a $+3.01\text{ pp}$ gain (95\% CI $[+2.15, +3.88]$, 336 vs.\ 181 discordant wins, McNemar $p = 8.88 \times 10^{-12}$, $\Delta\text{NLL} = -0.5899$, CI $[-0.6342, -0.5463]$).
+
+\section{Matched-Initialization Training, Gate-Sign, and Direct-Gradient Isolation (200M Tokens)}
+\label{sec:feedback}
+The 40M-token ablation (\S\ref{sec:ablation}) bundled components and carried an RNG shift between \texttt{02} and \texttt{03}, while checkpoint interventions (\S\ref{sec:causal}) measure post-training dependence rather than training necessity. To isolate the $v_0$ residual cleanly, we ran matched-initialization 68M training studies on RTX~4090 GPUs (identical Docker/PyTorch 2.8.0 CUDA \texttt{bf16} stack, $\$5.21 + \$5.05$ compute, $199{,}983{,}104$ tokens per arm, step $6{,}103$ on the 1B-token Muon+AdamW cosine schedule) with both Log-$N$ scaling and $\beta \in (0,2)$ disabled.
+
+\paragraph{Design and Matched Controls.}
+Across three independent seeds (\texttt{42}, \texttt{137}, \texttt{2026}), five 68M KDA arms per seed share cryptographically identical initial shared weights (\texttt{shared\_sha256}), training batches (\texttt{batch\_sha256}), learning-rate schedules, and step-0 loss. \textbf{Baseline KDA} is ungated. \textbf{Detached dynamic} uses the same forward equation as Signed dynamic, but replaces $v^{(0)}$ with $\mathrm{stopgrad}(v^{(0)})$ so the forward copy and gate updates stay live while direct backpropagation to layer-0 values is blocked. \textbf{Static signed} keeps only a per-head learned scalar bias $\tanh(b^{(l)}_{v_0})$, removing token dependence. \textbf{Non-negative \texttt{half\_tanh}} restricts Eq.~\eqref{eq:v0} to $\max(0,\tanh(z)) \in [0,1]$, preserving zero initialization and unit right-derivative at $z=0$. \textbf{Signed dynamic} uses the full $\tanh(z) \in (-1,1)$ gate (Eq.~\ref{eq:v0}). We also ran a matched 40M-token control (step $1{,}220$, seeds \texttt{42} and \texttt{137}) with SATFormer's \cite{satformer2026} unbounded \textbf{Rectified (ReLU)} gate $\max(0,z)$ to separate gate sign from $[0,1]$ saturation. The primary endpoint averages exact-byte 1K \texttt{bpb} equally over Python and English on a fresh, group-disjoint holdout ($256$ packed windows per domain $\times 512$ scored targets $= 262{,}144$ targets), with 10,000 paired block-bootstrap resamples (8-window blocks; conditional on trained checkpoints; audited in \texttt{paper/option\_b\_results.json}).
+
+\begin{table}[!htbp]
+\centering
+\caption{\textbf{Three-Seed Matched-Initialization 68M Study at 200M Tokens} (1K holdout, $262\text{K}$ scored targets, equal Python/English weight; CUDA \texttt{bf16}). All five arms per seed share identical initial shared tensors and training batches, isolating the $v_0$ connection alone (no Log-$N$, no $\beta \in (0,2)$).}
+\label{tab:cont200}
+\scriptsize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Arm (68M, 200M tok)} & \textbf{Seed 42} & \textbf{Seed 137} & \textbf{Seed 2026} & \textbf{3-Seed Mean} & \textbf{$\Delta$ vs.\ Base} & \textbf{Share} \\
+\midrule
+Baseline KDA & $1.01069$ & $1.01185$ & $1.01215$ & $1.01156$ & --- & $0\%$ \\
+Detached dynamic (\texttt{stopgrad}) & $1.01188$ & $1.01240$ & $1.01413$ & $1.01281$ & $+0.00124$ & $-8.0\%$ \\
+Static signed ($\tanh(b)$) & $1.00208$ & $1.00224$ & $1.00169$ & $1.00200$ & $-0.00956$ & $61.8\%$ \\
+Non-negative \texttt{half\_tanh} & $0.99926$ & $1.00167$ & $0.99921$ & $1.00005$ & $-0.01152$ & $74.4\%$ \\
+\textbf{Signed dynamic ($\tanh$)} & $\mathbf{0.99541}$ & $\mathbf{0.99734}$ & $\mathbf{0.99550}$ & $\mathbf{0.99609}$ & $\mathbf{-0.01548}$ & $\mathbf{100\%}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:cont200} yields four clear findings. First, without any RNG confound, Signed dynamic beats Baseline KDA on all three seeds and both domains ($6/6$ seed--domain pairs). The per-seed reductions are $-0.01528\text{ bpb}$ ($[-0.01695,\allowbreak -0.01364]$) on \texttt{s42}, $-0.01451$ ($[-0.01621,\allowbreak -0.01285]$) on \texttt{s137}, and $-0.01665$ ($[-0.01847,\allowbreak -0.01487]$) on \texttt{s2026}, averaging a $1.53\%$ loss reduction ($-0.01548\text{ bpb}$). Second, training a static signed gate from scratch captures $56\%$--$66\%$ of that gain across seeds ($61.8\%$ mean, $1.00200\text{ bpb}$), while token-dependent gating adds a consistent further $-0.00592\text{ bpb}$.
+
+Third, negative gate signs matter in KDA, contrasting with SATFormer's Transformer result \cite{satformer2026}. Non-negative \texttt{half\_tanh} retains $74.4\%$ of the signed gain ($1.00005\text{ bpb}$), but Signed dynamic beats \texttt{half\_tanh} on all three seeds: $-0.00385$ ($[-0.00565,-0.00208]$) on \texttt{s42}, $-0.00432$ ($[-0.00591,-0.00278]$) on \texttt{s137}, and $-0.00371$ ($[-0.00540,-0.00204]$) on \texttt{s2026} ($6/6$ seed--domain point estimates, $5/6$ domain CIs and $3/3$ combined CIs excluding zero), contributing $25.6\%$ of the total reduction. Evaluation traces show why: across the eight deeper KDA layers, Signed dynamic learns $58.6\%$--$70.7\%$ negative gates (mean $|g|=0.821$--$0.824$) and Static signed learns $98.4\%$--$100\%$ negative gates, whereas \texttt{half\_tanh} shrinks to mean $|g|=0.145$--$0.225$. At 40M tokens on seeds \texttt{42} and \texttt{137}, SATFormer's unbounded ReLU gate matches \texttt{half\_tanh} ($1.17005$ vs.\ $1.17084\text{ bpb}$; Baseline $1.18234$, Static $1.17848$, Detached $1.17619$) and trails Signed dynamic ($1.16338\text{ bpb}$) by $-0.00800$ ($[-0.01032,-0.00551]$) on \texttt{s42} and $-0.00534$ ($[-0.00744,-0.00324]$) on \texttt{s137} ($-0.00667\text{ bpb}$ mean). That rules out $[0,1]$ saturation as the reason \texttt{half\_tanh} trails.
+
+Fourth, the direct backward gradient through $v^{(0)}$ is decisive on all three seeds. Keeping the forward $v_0$ path and dynamic gate trainable while blocking only $\partial \mathcal{L}/\partial v^{(0)}$ through the shortcut (Detached dynamic) eliminates the gain on every seed ($1.01281$ vs.\ $1.01156\text{ bpb}$, worse than Baseline by $+0.00119$, $+0.00055$, and $+0.00198$).
+
+\paragraph{Direction vs.\ Magnitude in Short 5M-Token Branch Switches.}
+To test whether the direct gradient helps through its \emph{direction} or simply by enlarging layer-0 gradient magnitude, we branched saved \texttt{s42} and \texttt{s137} checkpoints at 40M (step $1{,}220$) and 195M (step $5{,}950$) for 153 updates ($5{,}013{,}504$ tokens) with identical weights, optimizer states, learning rates, and batches. Let $u$ be the ordinary activation gradient at $v^{(0)}$ and $g$ be the total gradient including the shortcut. Per microbatch we compare blocking ($u$), restoring ($g$), direction-only ($g\,\|u\|/\|g\|$), and magnitude-only ($u\,\|g\|/\|u\|$). None of the 16 branches triggered global gradient clipping.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Short 5M-Token Backward-Only Interventions (153 Updates, Matched Optimizer State).} Change in primary 1K \texttt{bpb} relative to continuing the same checkpoint normally (negative improves). ``Block'' starts from Signed dynamic; the other three start from Detached dynamic.}
+\label{tab:switches}
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Change to direct gradient at $v^{(0)}$} & \textbf{40M (s42)} & \textbf{40M (s137)} & \textbf{195M (s42)} & \textbf{195M (s137)} \\
+\midrule
+Block it (from Signed) & $+0.002792$ & $+0.001874$ & $+0.000669$ & $+0.000916$ \\
+Restore full (from Detached) & $-0.002206$ & $-0.002712$ & $-0.001847$ & $-0.001028$ \\
+\textbf{Restore direction, keep ordinary norm} & $\mathbf{-0.002497}$ & $\mathbf{-0.002953}$ & $\mathbf{-0.001899}$ & $\mathbf{-0.001235}$ \\
+Restore norm, keep ordinary direction & $+0.000481$ & $+0.000376$ & $+0.000284$ & $+0.000074$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Across all four age--seed pairs (Table~\ref{tab:switches}), blocking the direct path hurts immediately, whereas restoring its direction at fixed activation-gradient norm beats amplifying the ordinary gradient's norm by $0.00131$--$0.00333\text{ bpb}$ (all four paired CIs exclude zero). Direction-only and full restoration stayed within $0.00005$--$0.00029\text{ bpb}$ (three of four paired CIs include zero), showing no practical need to normalize over standard signed training.
+
+\paragraph{Negative Checks and Transfer Scope.}
+Two diagnostic checks narrow the interpretation. On 64 long-document donor-prefix groups per domain (\texttt{s42} and \texttt{s137}), signed-minus-baseline changes in unrelated-prefix penalty switched sign across seeds in both domains ($+0.00180$ and $-0.00242\text{ bpb}$ on Python; $-0.00523$ and $+0.00058$ on English). Distant-token recurrence ($1{,}079$ Python and $2{,}397$ English targets) likewise switched sign on Python ($+0.0857$ vs.\ $-0.0788$ nats) and was inconsistent on English ($-0.0764$ vs.\ $-0.0297$ nats, \texttt{s137} CI spanning zero). We therefore make no claim of distraction resistance or distant exact recall. In addition, exploratory CPU screens at $\sim 500\text{K}$ byte-level scale across GDN, Transformer, and AdamW/Muon recipes showed that direct feedback is regime-dependent and does not beat ungated baselines across every architecture.
+
+\section{Activation Traces and \texorpdfstring{$v_0$}{v0} Vector Geometry}
+\label{sec:mech}
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/fig4_mechanisms.png}
+    \caption{\textbf{Activation Traces and $v_0$ Vector Geometry on Intact Checkpoints ($68\text{M}$ \texttt{s137}, $164\text{M}$, AnchorGDN \texttt{s42}).} (A) Layerwise mean $|g_{v_0}|$ vs.\ $|\tanh(\text{bias})|$ on the Python probe (CPU FP32 trace on \texttt{bf16}-rounded weights). (B) Held-out calibration-split $v_0$ vector geometry: relative injection norm $\|g_{v_0} v_0\|/\|v_{\text{raw}}\|$ (solid) rises in deep layers while signed mean $\mathbb{E}[g_{v_0}]$ (dashed) turns negative. (C) Learned per-head $\alpha_h$ across 48 MLA heads at 164M (red dots indicate negative slopes). (D) 164M token-type and novelty profile with token-level $\pm 1\text{ SE}$ on all 7 categories.}
+    \label{fig:mech}
+\end{figure}
+
+Figure~\ref{fig:mech} inspects internal activations on a 1,536-token Python probe and a repeated paragraph truncated to 768 tokens. The vector-geometry calculation uses the first 2,048 tokens of four code and four English calibration spans.
+
+Write $u = g v_0$ and $v = v_{\rm raw}$. On each calibration span we compute the normalized cross term $C = 2\langle v,u\rangle/\|v\|^2$ and squared-norm ratio $R = \|v+u\|^2/\|v\|^2 = 1 + C + \|u\|^2/\|v\|^2$, summing over tokens, heads, and channels before averaging ratios across eight spans. In layer 12 (zero-based) of the 164M model, $C = -0.131$ while $R = 1.329$. The update opposes a component of the original value while increasing squared magnitude by $32.9\%$. The sign of the mean gate alone therefore cannot establish cancellation or identify a purely lexical role.
+
+Across the probe sequences, mean $|g_{v_0}|$ grows from $0.000$ at initialization to $0.643/0.553$ (68M), $0.788/0.729$ (164M), and $0.674/0.619$ (AnchorGDN) on Code/English, well above the bias-only term $|\tanh(b_{v_0})| \in [0.041, 0.213]$. At 164M, $|g_{v_0}|$ is higher on novel than repeated tokens ($+0.041$ Code, $+0.065$ English), though slightly reversed on AnchorGDN Code ($-0.009$). Relative to step-0 initialization ($1.03\%$, $2.80\%$, and $2.22\%$ at 20M, 68M, and 164M; $1.86\%$ for AnchorGDN), the fraction of Code-probe writes with $\beta > 1.0$ rises to $60.1\%$ (68M), $61.6\%$ (164M), and $27.3\%$ (AnchorGDN).
+
+\section{Inference-Only Decode Optimization on Saved Checkpoints}
+\label{sec:decode}
+In our eager 68M RTX~4090 evaluation (\S\ref{sec:limitations}), uncompiled 16-step single-request decode at 16K ran $10.2\%$ slower for AnchorKDA than for Kimi-KDA ($152.8$ vs.\ $170.2\text{ tok/s}$). Profiling \texttt{forward\_step} traced this slowdown to two implementation bottlenecks: per-step \texttt{torch.tensor(float(T), device=...)} allocations and a separate \texttt{gates\_proj\_v0} launch in AnchorKDA, plus re-projecting the entire $T$-token compressed cache $c_{\text{kv}}$ through $W_{uk}$ and $W_{uv}$ on every step in both models.
+
+We address both with a zero-retraining inference wrapper (\texttt{fast\_decode.py}, \texttt{FastKDADecoder}) applied symmetrically to frozen Kimi-KDA and AnchorKDA checkpoints without changing any weights:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+    \item \textbf{\texttt{fused\_0byte} (0 extra state bytes):} fuses all shared-input linear layers per KDA block (\texttt{qkv\_proj}, \texttt{gates\_proj\_\allowbreak a\_down}, \texttt{gates\_proj\_\allowbreak beta}, \texttt{g\_out}, and AnchorKDA's \texttt{gates\_proj\_\allowbreak v0}, which adds 8 rows on top of $2{,}184$ at 68M [$2{,}192$ total] with no extra kernel launch) and per MLA block. It also computes the Log-$N$ scalar ratio on CPU, replaces \texttt{torch.einsum} with batched \texttt{bmm} and contiguous rolling convolution buffers, and pre-allocates static $c_{\text{kv}}$ buffers.
+    \item \textbf{\texttt{fused\_absorbed} ($+H$ scalars/token):} because Kimi-KDA and AnchorKDA apply RMSNorm (\texttt{k\_norm}, weight $\gamma$) \emph{after} $W_{uk}$, standard linear MLA absorption does not apply directly. Factoring out each past key's scalar inverse RMS $s_{h,j} = (\operatorname{mean}(u_{h,j}^2)+\varepsilon)^{-1/2}$ where $u_{h,j} = c_j W_{uk,h}^\top$ yields the exact identity
+    \begin{equation}
+    \label{eq:absorb}
+        \frac{1}{\sqrt{d_h}}\langle q_h, k_{h,j} \rangle
+        = s_{h,j} \left\langle \frac{1}{\sqrt{d_h}}(q_h \odot \gamma) W_{uk,h},\; c_j \right\rangle,
+        \quad
+        \sum_{j=1}^{T} p_{h,j}(c_j W_{uv,h}^\top) = \left(\sum_{j=1}^{T} p_{h,j} c_j\right) W_{uv,h}^\top.
+    \end{equation}
+    This reduces per-token MLA projection work from $\mathcal{O}(T d_c d)$ to $\mathcal{O}(d_c d)$ using pure 3D batched \texttt{bmm} across heads for $B>1$, while adding only $H$ \texttt{bf16}/\texttt{fp16} scalars per token. At 16K context, active \texttt{bf16} state rises by just $+3.0\%$: $24.72 \to 25.48\text{ MiB}$ at 68M and $49.45 \to 50.95\text{ MiB}$ at 164M for $B=1$, or $791.2 \to 815.2\text{ MiB}$ at 164M for $B=16$. (Uniform \texttt{bf16} caches are half of Table~\ref{tab:stage3}'s FP32 \texttt{eval\_suite.py} $c_{\text{kv}}$ payload of $48.6\text{ MiB}$.)
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Inference-Only NVIDIA RTX~4090 Decode Throughput on Saved Checkpoints} (CUDA \texttt{bf16}, median aggregate \texttt{tok/s} over 3 interleaved trials $\times$ 48 steps after 8 warmup steps; \texttt{paper/decode\_bench\_cuda.json}). FP32 max absolute logit error vs.\ unmodified \texttt{model.step()} is $\le 2.77 \times 10^{-5}$ with $8/8$ argmax agreement on all four checkpoints.}
+\label{tab:decode}
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}llrrrrrrrr@{}}
+\toprule
+\textbf{Checkpoint} & \textbf{Mode} & \multicolumn{2}{c}{\textbf{$B=1$ (tok/s)}} & \multicolumn{4}{c}{\textbf{Batched $B=16$ (aggregate tok/s)}} & \textbf{16K State} & \textbf{FP32 Err} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-8}
+ & & \textbf{1K} & \textbf{16K} & \textbf{1K} & \textbf{4K} & \textbf{8K} & \textbf{16K} & \textbf{($B=16$)} & \\
+\midrule
+68M Kimi-KDA & \texttt{eager} & $128.3$ & $151.9$ & $1{,}910.9$ & $2{,}408.4$ & $2{,}065.9$ & $1{,}169.1$ & $395.6\text{ MiB}$ & --- \\
+(\texttt{s137}, \texttt{df11a74a}) & \texttt{fused\_0byte} & $152.2$ & $\mathbf{166.8}$ & $\mathbf{2{,}749.0}$ & $\mathbf{3{,}254.6}$ & $2{,}131.8$ & $1{,}218.9$ & $395.6\text{ MiB}$ & $0.00$ \\
+ & \texttt{fused\_absorbed} & $\mathbf{152.9}$ & $166.1$ & $2{,}484.6$ & $2{,}964.5$ & $\mathbf{3{,}175.9}$ & $\mathbf{2{,}433.3}$ & $407.6\text{ MiB}$ & $2.48\times 10^{-5}$ \\
+\midrule
+68M AnchorKDA & \texttt{eager} & $145.3$ & $157.0$ & $2{,}637.2$ & $2{,}308.7$ & $1{,}942.9$ & $1{,}114.3$ & $395.6\text{ MiB}$ & --- \\
+(\texttt{s137}, \texttt{8190d5dc}) & \texttt{fused\_0byte} & $157.4$ & $174.4$ & $\mathbf{3{,}233.4}$ & $\mathbf{3{,}010.7}$ & $2{,}114.2$ & $1{,}216.3$ & $395.6\text{ MiB}$ & $1.34\times 10^{-5}$ \\
+ & \texttt{fused\_absorbed} & $\mathbf{173.3}$ & $\mathbf{180.9}$ & $2{,}898.8$ & $2{,}821.1$ & $\mathbf{3{,}089.4}$ & $\mathbf{3{,}263.2}$ & $407.6\text{ MiB}$ & $2.77\times 10^{-5}$ \\
+\midrule
+164M Kimi-KDA & \texttt{eager} & $143.1$ & $162.0$ & $2{,}288.6$ & $1{,}739.7$ & $1{,}019.8$ & $559.3$ & $791.2\text{ MiB}$ & --- \\
+(\texttt{s42}, \texttt{d9b29ac7}) & \texttt{fused\_0byte} & $\mathbf{168.5}$ & $\mathbf{183.2}$ & $2{,}723.0$ & $1{,}836.7$ & $1{,}054.2$ & $582.8$ & $791.2\text{ MiB}$ & $0.00$ \\
+ & \texttt{fused\_absorbed} & $165.8$ & $180.3$ & $\mathbf{2{,}768.4}$ & $\mathbf{2{,}732.4}$ & $\mathbf{2{,}681.4}$ & $\mathbf{2{,}839.2}$ & $815.2\text{ MiB}$ & $2.00\times 10^{-5}$ \\
+\midrule
+164M AnchorKDA & \texttt{eager} & $133.9$ & $138.0$ & $2{,}311.4$ & $1{,}660.2$ & $992.2$ & $550.3$ & $791.2\text{ MiB}$ & --- \\
+(\texttt{s42}, \texttt{fa773daa}) & \texttt{fused\_0byte} & $\mathbf{167.4}$ & $\mathbf{171.4}$ & $\mathbf{2{,}872.8}$ & $1{,}815.7$ & $1{,}046.8$ & $580.2$ & $791.2\text{ MiB}$ & $1.91\times 10^{-5}$ \\
+ & \texttt{fused\_absorbed} & $165.4$ & $167.2$ & $2{,}782.9$ & $\mathbf{2{,}767.9}$ & $\mathbf{2{,}786.7}$ & $\mathbf{2{,}830.4}$ & $815.2\text{ MiB}$ & $1.91\times 10^{-5}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:decode} reports NVIDIA RTX~4090 \texttt{bf16} decode throughput (full $B \in \{1,8,16\}$ logs in \texttt{paper/decode\_bench\_cuda.json}). At zero extra cache bytes, \texttt{fused\_0byte} removes AnchorKDA's eager overhead across 1K--16K, lifting 164M $B=1$ 16K decode by $+24.2\%$ ($138.0 \to 171.4\text{ tok/s}$) and matching or exceeding Kimi-KDA at 68M ($174.4$ vs.\ $166.8\text{ tok/s}$).
+
+Under batched serving ($B=16$), unabsorbed MLA throughput drops sharply with context length ($2{,}311 \to 550\text{ tok/s}$ at 164M). With \texttt{fused\_absorbed}, throughput stays flat from 1K ($2{,}782.9\text{ tok/s}$) through 16K ($2{,}830.4\text{ tok/s}$, $5.14\times$ faster than eager and within $0.3\%$ of Kimi-KDA's $2{,}839.2\text{ tok/s}$). Similar speedups hold at $B=8$ / 16K ($1{,}415.1$ vs.\ $500.8\text{ tok/s}$, $2.83\times$) and 68M $B=16$ / 16K ($3{,}263.2$ vs.\ $1{,}114.3\text{ tok/s}$, $2.93\times$) for $+3.0\%$ active state ($791.2 \to 815.2\text{ MiB}$). Cross-hardware checks on Apple M1 MPS (FP16, $B=1$; \texttt{paper/decode\_bench.json}) show the same behavior: \texttt{fused\_0byte} closes AnchorKDA's 68M eager deficit ($52.07/31.50/20.79/11.21$ vs.\ Kimi-KDA $52.49/30.94/20.57/10.98\text{ tok/s}$), and \texttt{fused\_absorbed} speeds up 16K decode by $4.2\times$--$5.8\times$ ($8.62 \to 36.40\text{ tok/s}$ at 68M; $4.40 \to 25.44\text{ tok/s}$ at 164M).
+
+\section{Limitations, Negative Results, and Artifact Provenance}
+\label{sec:limitations}
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+    \item \textbf{HellaSwag (500 items, custom prompt):} Observed differences across all scales were small relative to marginal item-level SEs ($\approx 2.1\%$: 68M $34.0\%$ and $35.8\%$ vs.\ $35.6\%$ and $35.0\%$; 164M $36.2\%$ vs.\ $37.6\%$; GDN $35.2\%$ vs.\ $35.6\%$).
+    \item \textbf{Two-shot NIAH exact match and NLL counterexamples:} Without long-context mid-training, exact greedy match at 4K--16K stays near $0\%$ on most 68M--164M base checkpoints. High seed variance appeared at 68M: AnchorKDA \texttt{s137} reached $50.0\%/32.2\%/14.4\%/3.3\%$ copy accuracy across 1K--16K versus $7.8\%/1.1\%/0\%/0\%$ for \texttt{s42} and $21.1\%/2.2\%/0\%/0\%$ for Kimi-KDA \texttt{s137}. At 164M, Kimi-KDA had lower copy NLL at 4K ($8.59$ vs.\ $9.85$) and 8K ($10.32$ vs.\ $10.68$), lower overwrite NLL at 4K and 8K, and higher 1K overwrite exact match ($23.3\%$ vs.\ $13.3\%$).
+    \item \textbf{Decode latency and state accounting:} In the noisy 16-step eager $B=1$ RTX~4090 benchmark (\texttt{eval\_suite.py}), unmodified Kimi-KDA ran faster ($165$--$175$ vs.\ $151$--$154\text{ tok/s}$ for AnchorKDA, $173\text{ tok/s}$ for Qwen-GDN, $274\text{ tok/s}$ for Transformer++) because of uncompiled gate and scaling ops. Section~\ref{sec:decode} shows that inference-only fusion closes this gap and MLA absorption sustains flat batched 16K serving ($2{,}830.4\text{ tok/s}$ at 164M $B=16$); CUDA Graphs and custom fused Triton decode kernels remain open. State sizes in Table~\ref{tab:stage3} report logical tensor payloads across mixed cache dtypes rather than peak allocator VRAM.
+    \item \textbf{Experimental $\beta \in (0,2)$, $S_3$ probes, and scaling boundaries:} After 1.0B--1.5B tokens, 150-step KDA $S_3$ probes stayed at $12.9\%$--$24.2\%$. AnchorGDN reached $34.8\%/33.6\%/24.2\%$ versus $16.8\%/14.5\%/13.7\%$ for Qwen-GDN, within $\pm 1\text{ SE}$ of the $33.3\%$ parity-only ceiling. While \S\ref{sec:feedback} completes three-seed matched-initialization $v_0$-only, static, non-negative (\texttt{half\_tanh} at 200M and ReLU at 40M), and stop-gradient training, standalone Log-$N$-only training runs, multi-seed 164M runs, RoPE/YaRN Transformer baselines, and scaling beyond 164M (1.5B tokens) remain open.
+    \item \textbf{Checkpoint provenance:} All aggregate JSON logs (\texttt{rung2\_gpu/stage*\_results.json}, \texttt{tier\_a\_results.json}, \texttt{continuation\_results.json}, \texttt{option\_b\_results.json}, and \texttt{decode\_bench\_cuda.json}) are committed to the repository. Five intact 1B--1.5B \texttt{bf16} checkpoints are archived locally outside Git with verified SHA-256 prefixes:
+    {\raggedright\small\texttt{kimi\_kda\_s137} (\texttt{df11a74ae556}), \texttt{nexus7\_s137} (\texttt{8190d5dcbcd9}), \texttt{c1\_150m\_kimi} (\texttt{d9b29ac79969}), \texttt{c2\_150m\_nexus7} (\texttt{fa773daa0f1c}), and \texttt{anchor\_gdn\_s42} (\texttt{83ad9a6d9c3e}).\par}
+    All 17 SHA-256-verified 200M/40M checkpoints from \S\ref{sec:feedback} are also archived locally. Four 68M \texttt{s42} checkpoint files were inadvertently overwritten by a dry-run test bug prior to archival (now guarded by \texttt{if not args.dry\_run:} in \texttt{run\_stage3\_\allowbreak chinchilla.py} and \texttt{run\_stage4\_\allowbreak scaling.py}). All inference interventions and activation traces in \S\ref{sec:causal} and \S\ref{sec:mech} use only the five intact checkpoints listed above.
+\end{itemize}
+
+\section{Conclusion}
+Combining a signed first-layer value residual with reference-anchored Log-$N$ query scaling lowered language modeling loss at all three tested scales (20M--164M) and transferred to a local GDN hybrid at near-zero parameter and training-throughput cost. At long context, the choice of inference temperature rule accounts for a large share of the measured extrapolation gap. Future long-context comparisons should report both native and common fixed-temperature rules on identical targets alongside in-range loss.
+
+Isolating the $v_0$ residual under three-seed matched-initialization training at 68M (200M tokens) confirms a $1.53\%$ in-range loss reduction over baseline KDA ($3/3$ seeds). Static signed gates retain $61.8\%$ of that gain and non-negative \texttt{half\_tanh} retains $74.4\%$, while signed $\tanh$ beats both \texttt{half\_tanh} at 200M and SATFormer's ReLU at 40M because KDA layers predominantly learn negative gate signs. Blocking the direct backward gradient removes the gain on all three seeds, and short branch switches confirm that gradient direction---not norm amplification---drives the improvement even late in training. Finally, symmetric projection fusion and exact scalar-factored QK-Norm MLA absorption eliminate eager decode overhead and sustain $2{,}830.4\text{ tok/s}$ batched ($B=16$) 16K serving of 164M AnchorKDA on an RTX~4090 ($5.14\times$ over eager) with $\le 2.77 \times 10^{-5}$ FP32 logit error. Scaling beyond 164M and evaluating long-context mid-trained retrieval remain open directions. Code and audit logs are available at \url{https://github.com/AndreiBucur/anchor-kda}.
+
+{\raggedright
+\small
+\begin{thebibliography}{22}
+\setlength{\itemsep}{2pt}
+\bibitem{kimi2025linear}
+Kimi Team et al. \emph{Kimi Linear: An Expressive, Efficient Attention Architecture}. arXiv:2510.26692, 2025.
+\bibitem{yang2024gdn}
+S.\ Yang, J.\ Kautz, and A.\ Hatamizadeh. \emph{Gated Delta Networks: Improving Mamba2 with Delta Rule}. ICLR, 2025.
+\bibitem{qwen2025next}
+Qwen Team. \emph{Qwen3-Next-80B-A3B-Instruct Model Card}. Hugging Face, \href{https://huggingface.co/Qwen/Qwen3-Next-80B-A3B-Instruct}{\texttt{huggingface.co/Qwen/\allowbreak Qwen3-Next-80B-A3B-Instruct}}, 2025.
+\bibitem{gdn2_2026}
+A.\ Hatamizadeh, Y.\ Choi, and J.\ Kautz. \emph{Gated DeltaNet-2: Decoupling Erase and Write in Linear Attention}. arXiv:2605.22791, 2026.
+\bibitem{deepseek2024v2}
+DeepSeek-AI. \emph{DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model}. arXiv:2405.04434, 2024.
+\bibitem{peng2025rwkv7}
+B.\ Peng et al. \emph{RWKV-7 ``Goose'' with Expressive Dynamic State Evolution}. COLM, 2025 (arXiv:2503.14456).
+\bibitem{zhou2024resformer}
+Z.\ Zhou et al. \emph{Value Residual Learning}. ACL, 2025 (\url{https://aclanthology.org/2025.acl-long.1375/}).
+\bibitem{satformer2026}
+S.\ Gunasekaran, T.\ Wright, R.-J.\ Zhu, and J.\ Eshraghian. \emph{SATFormer: Learning When to Use Early Value Residuals in Transformers}. TMLR, 2026 (arXiv:2605.03953).
+\bibitem{cerruti2026routing}
+T.\ Cerruti, T.\ Rieder, G.\ Rowlands, L.\ Jin, and I.\ Schlag. \emph{Linear Attention Architectures: Mechanisms, Trade-offs, and Cross-Layer Routing}. arXiv:2607.07953, 2026.
+\bibitem{mgvr2026}
+L.\ Lehmann. \emph{Identity on Demand: Multi-Head Gated Value Residuals}. Technical Report, \url{https://empero.org/assets/papers/mgvr.pdf}, Oct.\ 2026.
+\bibitem{zhang2026whitematter}
+W.\ Zhang and X.\ Ren. \emph{WhiteMatter: All-to-All Cross-Layer Connections via KV Source Mixing}. arXiv:2608.18486, 2026.
+\bibitem{su2021logn}
+J.\ Su. \emph{Analyzing Attention Scale from the Perspective of Entropy Invariance}. \url{https://www.spaces.ac.cn/archives/8823}, 2021.
+\bibitem{qwenlogn}
+Qwen Team. \emph{Qwen-7B attention implementation}, 2023. \url{https://huggingface.co/Qwen/Qwen-7B/blob/main/modeling_qwen.py}.
+\bibitem{wang2024nope}
+J.\ Wang et al. \emph{Length Generalization of Causal Transformers without Position Encoding}. Findings of ACL, 2024 (arXiv:2404.12224).
+\bibitem{nakanishi2025ssmax}
+K.\ M.\ Nakanishi. \emph{Scalable-Softmax Is Superior for Attention}. arXiv:2501.19399, 2025.
+\bibitem{invtemp2026}
+T.\ Hayase and R.\ Karakida. \emph{A Unified Framework for Critical Scaling of Inverse Temperature in Self-Attention}. arXiv:2605.12697, 2026.
+\bibitem{grazzi2025negative}
+R.\ Grazzi et al. \emph{Unlocking State-Tracking in Linear RNNs Through Negative Eigenvalues}. ICLR, 2025 (arXiv:2411.12537).
+\bibitem{yang2024fla}
+S.\ Yang, Y.\ Zhang, and Z.\ Li. \emph{FLA: A Triton-Based Library for Hardware-Efficient Implementations of Linear Attention Mechanism}. GitHub, \url{https://github.com/fla-org/flash-linear-attention}, 2024.
+\bibitem{jordan2024muon}
+K.\ Jordan et al. \emph{Muon: An Optimizer for Hidden Layers in Neural Networks}. Technical Report, \url{https://kellerjordan.github.io/posts/muon/}, 2024.
+\bibitem{hoffmann2022chinchilla}
+J.\ Hoffmann et al. \emph{Training Compute-Optimal Large Language Models}. NeurIPS, 2022.
+\bibitem{paperno2016lambada}
+D.\ Paperno et al. \emph{The LAMBADA Dataset: Word Prediction Requiring a Broad Discourse Context}. ACL, 2016.
+\bibitem{zellers2019hellaswag}
+R.\ Zellers et al. \emph{HellaSwag: Can a Machine Really Finish Your Sentence?} ACL, 2019.
+\end{thebibliography}
+}
+
+\end{document}

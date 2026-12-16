@@ -1,0 +1,223 @@
+{
+  "device": "mps",
+  "part_a_8layer_4p6m": [
+    {
+      "model": "Transformer-2026 (8L, 4.5M)",
+      "kind": "tf",
+      "params": 4329920,
+      "train_wall_s": 391.2,
+      "max_grad_norm": 13.93,
+      "curve": [
+        {
+          "step": 200,
+          "wall_s": 99.1,
+          "bpb_256": 2.0547,
+          "bpb_1024": 2.2332
+        },
+        {
+          "step": 400,
+          "wall_s": 196.3,
+          "bpb_256": 1.8248,
+          "bpb_1024": 2.0733
+        },
+        {
+          "step": 600,
+          "wall_s": 293.5,
+          "bpb_256": 1.6724,
+          "bpb_1024": 1.9862
+        },
+        {
+          "step": 800,
+          "wall_s": 391.2,
+          "bpb_256": 1.5993,
+          "bpb_1024": 1.9244
+        }
+      ],
+      "bpb_256": 1.5993,
+      "bpb_1024": 1.9244,
+      "bpb_2048_8x": 2.011,
+      "bpb_4096_16x": 2.3387,
+      "state_kb_at_4096": 49153.5,
+      "continual_real_python": {
+        "orig_bpb_before": 1.6452,
+        "orig_bpb_after_lora": 1.7834,
+        "forgetting_delta_bpb": 0.1383,
+        "new_pkg_bpb_before": 1.6105,
+        "new_pkg_bpb_after_lora": 1.5776,
+        "plasticity_gain_bpb": 0.0329
+      },
+      "pretrained_ft_ret_6mod": 0.1,
+      "pretrained_ft_ret_14mod_ood": 0.1042
+    },
+    {
+      "model": "GDN-Hybrid-2026 (8L 3:1, 4.6M)",
+      "kind": "gdn",
+      "params": 4581320,
+      "train_wall_s": 849.1,
+      "max_grad_norm": 57.03,
+      "curve": [
+        {
+          "step": 200,
+          "wall_s": 191.3,
+          "bpb_256": 1.871,
+          "bpb_1024": 2.0375
+        },
+        {
+          "step": 400,
+          "wall_s": 417.9,
+          "bpb_256": 1.6548,
+          "bpb_1024": 1.8515
+        },
+        {
+          "step": 600,
+          "wall_s": 615.2,
+          "bpb_256": 1.5374,
+          "bpb_1024": 1.7136
+        },
+        {
+          "step": 800,
+          "wall_s": 849.1,
+          "bpb_256": 1.4823,
+          "bpb_1024": 1.6572
+        }
+      ],
+      "bpb_256": 1.4823,
+      "bpb_1024": 1.6572,
+      "bpb_2048_8x": 1.6303,
+      "bpb_4096_16x": 1.752,
+      "state_kb_at_4096": 12477.0,
+      "continual_real_python": {
+        "orig_bpb_before": 1.5497,
+        "orig_bpb_after_lora": 1.6999,
+        "forgetting_delta_bpb": 0.1502,
+        "new_pkg_bpb_before": 1.5012,
+        "new_pkg_bpb_after_lora": 1.4481,
+        "plasticity_gain_bpb": 0.0531
+      },
+      "pretrained_ft_ret_6mod": 0.1625,
+      "pretrained_ft_ret_14mod_ood": 0.1042
+    },
+    {
+      "model": "NEXUS-Latch-Hybrid (8L 3:1, 4.6M)",
+      "kind": "nexus",
+      "params": 4595216,
+      "train_wall_s": 1227.9,
+      "max_grad_norm": 36.13,
+      "curve": [
+        {
+          "step": 200,
+          "wall_s": 265.6,
+          "bpb_256": 1.7794,
+          "bpb_1024": 1.9521
+        },
+        {
+          "step": 400,
+          "wall_s": 501.0,
+          "bpb_256": 1.6209,
+          "bpb_1024": 1.7885
+        },
+        {
+          "step": 600,
+          "wall_s": 809.9,
+          "bpb_256": 1.5075,
+          "bpb_1024": 1.6744
+        },
+        {
+          "step": 800,
+          "wall_s": 1227.9,
+          "bpb_256": 1.4564,
+          "bpb_1024": 1.6129
+        }
+      ],
+      "bpb_256": 1.4564,
+      "bpb_1024": 1.6129,
+      "bpb_2048_8x": 1.5898,
+      "bpb_4096_16x": 1.7127,
+      "state_kb_at_4096": 12477.0,
+      "continual_real_python": {
+        "orig_bpb_before": 1.5122,
+        "orig_bpb_after_lora": 1.6406,
+        "forgetting_delta_bpb": 0.1284,
+        "new_pkg_bpb_before": 1.4679,
+        "new_pkg_bpb_after_lora": 1.4175,
+        "plasticity_gain_bpb": 0.0504
+      },
+      "pretrained_ft_ret_6mod": 0.175,
+      "pretrained_ft_ret_14mod_ood": 0.1042
+    }
+  ],
+  "part_c_multiseed": [
+    {
+      "seed": 42,
+      "model": "GDN-Hybrid-2026",
+      "bpb_128": 1.8937,
+      "bpb_384": 1.6758,
+      "bpb_1024": 1.8314
+    },
+    {
+      "seed": 42,
+      "model": "NEXUS-Latch-Hybrid",
+      "bpb_128": 1.8542,
+      "bpb_384": 1.6639,
+      "bpb_1024": 1.8011
+    },
+    {
+      "seed": 137,
+      "model": "GDN-Hybrid-2026",
+      "bpb_128": 1.9021,
+      "bpb_384": 1.6914,
+      "bpb_1024": 1.844
+    },
+    {
+      "seed": 137,
+      "model": "NEXUS-Latch-Hybrid",
+      "bpb_128": 1.8873,
+      "bpb_384": 1.6746,
+      "bpb_1024": 1.8136
+    },
+    {
+      "seed": 2026,
+      "model": "GDN-Hybrid-2026",
+      "bpb_128": 1.9111,
+      "bpb_384": 1.6832,
+      "bpb_1024": 1.8428
+    },
+    {
+      "seed": 2026,
+      "model": "NEXUS-Latch-Hybrid",
+      "bpb_128": 1.8535,
+      "bpb_384": 1.6537,
+      "bpb_1024": 1.8028
+    }
+  ],
+  "multiseed_summary": {
+    "GDN-Hybrid-2026": {
+      "bpb_128": {
+        "mean": 1.9023,
+        "std": 0.0087
+      },
+      "bpb_384": {
+        "mean": 1.6835,
+        "std": 0.0078
+      },
+      "bpb_1024": {
+        "mean": 1.8394,
+        "std": 0.007
+      }
+    },
+    "NEXUS-Latch-Hybrid": {
+      "bpb_128": {
+        "mean": 1.865,
+        "std": 0.0193
+      },
+      "bpb_384": {
+        "mean": 1.6641,
+        "std": 0.0105
+      },
+      "bpb_1024": {
+        "mean": 1.8058,
+        "std": 0.0068
+      }
+    }
+  }
+}

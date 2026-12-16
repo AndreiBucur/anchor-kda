@@ -1,0 +1,455 @@
+{
+  "device": "cuda (NVIDIA A100-SXM4-80GB)",
+  "part_a_8l_training": [
+    {
+      "kind": "kda",
+      "label": "Kimi-KDA-Hybrid (8L 3:1)",
+      "params": 4723172,
+      "train_wall_s": 139.6,
+      "tok_per_s": 23464.8,
+      "max_grad_norm": 8.81,
+      "bpb_256": 1.4348,
+      "bpb_1024": 1.5803,
+      "bpb_2048": 1.5574,
+      "bpb_4096": 1.6823,
+      "state_kb_2048": 1720.5,
+      "state_kb_4096": 3256.5,
+      "curve": [
+        {
+          "step": 200,
+          "wall_s": 35.5,
+          "bpb_256": 1.7462,
+          "bpb_1024": 1.913
+        },
+        {
+          "step": 400,
+          "wall_s": 70.2,
+          "bpb_256": 1.5976,
+          "bpb_1024": 1.7631
+        },
+        {
+          "step": 600,
+          "wall_s": 104.9,
+          "bpb_256": 1.4937,
+          "bpb_1024": 1.6496
+        },
+        {
+          "step": 800,
+          "wall_s": 139.6,
+          "bpb_256": 1.4348,
+          "bpb_1024": 1.5803
+        }
+      ]
+    },
+    {
+      "kind": "nexus5",
+      "label": "NEXUS-5 Scalar-alpha (8L 3:1)",
+      "params": 4630022,
+      "train_wall_s": 119.5,
+      "tok_per_s": 27428.4,
+      "max_grad_norm": 52.77,
+      "bpb_256": 1.4561,
+      "bpb_1024": 1.5949,
+      "bpb_2048": NaN,
+      "bpb_4096": 1.7073,
+      "state_kb_2048": 6342.0,
+      "state_kb_4096": 12486.0,
+      "curve": [
+        {
+          "step": 200,
+          "wall_s": 30.0,
+          "bpb_256": 1.8609,
+          "bpb_1024": NaN
+        },
+        {
+          "step": 400,
+          "wall_s": 59.8,
+          "bpb_256": 1.6774,
+          "bpb_1024": 1.835
+        },
+        {
+          "step": 600,
+          "wall_s": 89.7,
+          "bpb_256": 1.5103,
+          "bpb_1024": 1.6618
+        },
+        {
+          "step": 800,
+          "wall_s": 119.5,
+          "bpb_256": 1.4561,
+          "bpb_1024": 1.5949
+        }
+      ]
+    },
+    {
+      "kind": "nexus5_kda",
+      "label": "NEXUS-5-KDA (8L 3:1)",
+      "params": 4771874,
+      "train_wall_s": 159.2,
+      "tok_per_s": 20582.2,
+      "max_grad_norm": 10.05,
+      "bpb_256": 1.3924,
+      "bpb_1024": 1.5003,
+      "bpb_2048": 1.4656,
+      "bpb_4096": 1.5958,
+      "state_kb_2048": 1734.0,
+      "state_kb_4096": 3270.0,
+      "curve": [
+        {
+          "step": 200,
+          "wall_s": 40.0,
+          "bpb_256": 1.7185,
+          "bpb_1024": 1.8925
+        },
+        {
+          "step": 400,
+          "wall_s": 79.7,
+          "bpb_256": 1.5684,
+          "bpb_1024": 1.7052
+        },
+        {
+          "step": 600,
+          "wall_s": 119.4,
+          "bpb_256": 1.4437,
+          "bpb_1024": 1.5662
+        },
+        {
+          "step": 800,
+          "wall_s": 159.2,
+          "bpb_256": 1.3924,
+          "bpb_1024": 1.5003
+        }
+      ]
+    },
+    {
+      "kind": "nexus6c",
+      "label": "NEXUS-6C TTT-SwiGLU-KDA (8L 3:1)",
+      "params": 4773998,
+      "train_wall_s": 324.0,
+      "tok_per_s": 10112.3,
+      "max_grad_norm": 9.8,
+      "bpb_256": 1.4131,
+      "bpb_1024": 1.5658,
+      "bpb_2048": 1.532,
+      "bpb_4096": 1.6705,
+      "state_kb_2048": 2013.0,
+      "state_kb_4096": 3549.0,
+      "curve": [
+        {
+          "step": 200,
+          "wall_s": 81.1,
+          "bpb_256": 1.7258,
+          "bpb_1024": 1.9192
+        },
+        {
+          "step": 400,
+          "wall_s": 162.0,
+          "bpb_256": 1.5858,
+          "bpb_1024": 1.7555
+        },
+        {
+          "step": 600,
+          "wall_s": 242.9,
+          "bpb_256": 1.4771,
+          "bpb_1024": 1.6318
+        },
+        {
+          "step": 800,
+          "wall_s": 324.0,
+          "bpb_256": 1.4131,
+          "bpb_1024": 1.5658
+        }
+      ]
+    }
+  ],
+  "part_b_hard_eval_suite": [
+    {
+      "kind": "tf",
+      "label": "Transformer-2026 (8L)",
+      "eval_wall_s": 66.8,
+      "pillar1_multifile_bugfix": {
+        "id_3to4_files": {
+          "exec_pass_rate": 1.0,
+          "exact_tok_acc": 1.0,
+          "avg_prompt_tokens": 917.8
+        },
+        "ood_6to8_files": {
+          "exec_pass_rate": 1.0,
+          "exact_tok_acc": 1.0,
+          "avg_prompt_tokens": 2538.2
+        }
+      },
+      "pillar2_hard_terminal": {
+        "id_4bugs": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.2396,
+          "avg_trajectory_tokens": 1624.2
+        },
+        "ood_6bugs_noisy": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.1042,
+          "avg_trajectory_tokens": 1862.0
+        }
+      },
+      "pillar3_repo_niah_overwrite": {
+        "k64": {
+          "niah_acc": 0.0312,
+          "avg_tokens": 559.5
+        },
+        "k128": {
+          "niah_acc": 0.125,
+          "avg_tokens": 1100.4
+        },
+        "k256": {
+          "niah_acc": 0.0625,
+          "avg_tokens": 2091.5
+        }
+      },
+      "pillar4_general_noncode": {
+        "english_prose_bpb_256": 2.0359,
+        "english_prose_bpb_1024": 1.9001,
+        "math_logic_bpb_256": 3.6116
+      }
+    },
+    {
+      "kind": "gdn",
+      "label": "GDN-Hybrid-2026 (8L)",
+      "eval_wall_s": 154.4,
+      "pillar1_multifile_bugfix": {
+        "id_3to4_files": {
+          "exec_pass_rate": 0.0,
+          "exact_tok_acc": 0.0,
+          "avg_prompt_tokens": 917.8
+        },
+        "ood_6to8_files": {
+          "exec_pass_rate": 0.0,
+          "exact_tok_acc": 0.0,
+          "avg_prompt_tokens": 2538.2
+        }
+      },
+      "pillar2_hard_terminal": {
+        "id_4bugs": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.3333,
+          "avg_trajectory_tokens": 6064.2
+        },
+        "ood_6bugs_noisy": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.0,
+          "avg_trajectory_tokens": 8681.3
+        }
+      },
+      "pillar3_repo_niah_overwrite": {
+        "k64": {
+          "niah_acc": 0.0,
+          "avg_tokens": 559.5
+        },
+        "k128": {
+          "niah_acc": 0.0417,
+          "avg_tokens": 1100.4
+        },
+        "k256": {
+          "niah_acc": 0.0,
+          "avg_tokens": 2091.5
+        }
+      },
+      "pillar4_general_noncode": {
+        "english_prose_bpb_256": 1.9352,
+        "english_prose_bpb_1024": 1.7983,
+        "math_logic_bpb_256": 3.5524
+      }
+    },
+    {
+      "kind": "kda",
+      "label": "Kimi-KDA-Hybrid (8L)",
+      "eval_wall_s": 199.7,
+      "pillar1_multifile_bugfix": {
+        "id_3to4_files": {
+          "exec_pass_rate": 1.0,
+          "exact_tok_acc": 1.0,
+          "avg_prompt_tokens": 917.8
+        },
+        "ood_6to8_files": {
+          "exec_pass_rate": 1.0,
+          "exact_tok_acc": 1.0,
+          "avg_prompt_tokens": 2538.2
+        }
+      },
+      "pillar2_hard_terminal": {
+        "id_4bugs": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.3229,
+          "avg_trajectory_tokens": 2146.1
+        },
+        "ood_6bugs_noisy": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.1146,
+          "avg_trajectory_tokens": 3063.4
+        }
+      },
+      "pillar3_repo_niah_overwrite": {
+        "k64": {
+          "niah_acc": 0.0,
+          "avg_tokens": 559.5
+        },
+        "k128": {
+          "niah_acc": 0.0417,
+          "avg_tokens": 1100.4
+        },
+        "k256": {
+          "niah_acc": 0.0,
+          "avg_tokens": 2091.5
+        }
+      },
+      "pillar4_general_noncode": {
+        "english_prose_bpb_256": 1.8791,
+        "english_prose_bpb_1024": 1.7104,
+        "math_logic_bpb_256": 3.3574
+      }
+    },
+    {
+      "kind": "nexus5",
+      "label": "NEXUS-5 Scalar-alpha (8L)",
+      "eval_wall_s": 159.9,
+      "pillar1_multifile_bugfix": {
+        "id_3to4_files": {
+          "exec_pass_rate": 0.0,
+          "exact_tok_acc": 0.0,
+          "avg_prompt_tokens": 917.8
+        },
+        "ood_6to8_files": {
+          "exec_pass_rate": 0.0,
+          "exact_tok_acc": 0.0,
+          "avg_prompt_tokens": 2538.2
+        }
+      },
+      "pillar2_hard_terminal": {
+        "id_4bugs": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.3333,
+          "avg_trajectory_tokens": 6064.2
+        },
+        "ood_6bugs_noisy": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.0,
+          "avg_trajectory_tokens": 8681.3
+        }
+      },
+      "pillar3_repo_niah_overwrite": {
+        "k64": {
+          "niah_acc": 0.0,
+          "avg_tokens": 559.5
+        },
+        "k128": {
+          "niah_acc": 0.0,
+          "avg_tokens": 1100.4
+        },
+        "k256": {
+          "niah_acc": 0.0,
+          "avg_tokens": 2091.5
+        }
+      },
+      "pillar4_general_noncode": {
+        "english_prose_bpb_256": 1.9178,
+        "english_prose_bpb_1024": 1.7421,
+        "math_logic_bpb_256": 3.4279
+      }
+    },
+    {
+      "kind": "nexus5_kda",
+      "label": "NEXUS-5-KDA (8L)",
+      "eval_wall_s": 180.1,
+      "pillar1_multifile_bugfix": {
+        "id_3to4_files": {
+          "exec_pass_rate": 1.0,
+          "exact_tok_acc": 1.0,
+          "avg_prompt_tokens": 917.8
+        },
+        "ood_6to8_files": {
+          "exec_pass_rate": 1.0,
+          "exact_tok_acc": 1.0,
+          "avg_prompt_tokens": 2538.2
+        }
+      },
+      "pillar2_hard_terminal": {
+        "id_4bugs": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.4792,
+          "avg_trajectory_tokens": 1250.6
+        },
+        "ood_6bugs_noisy": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.5,
+          "avg_trajectory_tokens": 1960.9
+        }
+      },
+      "pillar3_repo_niah_overwrite": {
+        "k64": {
+          "niah_acc": 0.125,
+          "avg_tokens": 559.5
+        },
+        "k128": {
+          "niah_acc": 0.0417,
+          "avg_tokens": 1100.4
+        },
+        "k256": {
+          "niah_acc": 0.0,
+          "avg_tokens": 2091.5
+        }
+      },
+      "pillar4_general_noncode": {
+        "english_prose_bpb_256": 1.8666,
+        "english_prose_bpb_1024": 1.6871,
+        "math_logic_bpb_256": 3.1272
+      }
+    },
+    {
+      "kind": "nexus6c",
+      "label": "NEXUS-6C TTT-SwiGLU-KDA (8L)",
+      "eval_wall_s": 541.5,
+      "pillar1_multifile_bugfix": {
+        "id_3to4_files": {
+          "exec_pass_rate": 1.0,
+          "exact_tok_acc": 1.0,
+          "avg_prompt_tokens": 917.8
+        },
+        "ood_6to8_files": {
+          "exec_pass_rate": 1.0,
+          "exact_tok_acc": 1.0,
+          "avg_prompt_tokens": 2538.2
+        }
+      },
+      "pillar2_hard_terminal": {
+        "id_4bugs": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.2292,
+          "avg_trajectory_tokens": 1705.4
+        },
+        "ood_6bugs_noisy": {
+          "full_repo_exec_pass": 0.0,
+          "avg_modules_passing": 0.0,
+          "avg_trajectory_tokens": 2476.5
+        }
+      },
+      "pillar3_repo_niah_overwrite": {
+        "k64": {
+          "niah_acc": 0.0312,
+          "avg_tokens": 559.5
+        },
+        "k128": {
+          "niah_acc": 0.0,
+          "avg_tokens": 1100.4
+        },
+        "k256": {
+          "niah_acc": 0.0,
+          "avg_tokens": 2091.5
+        }
+      },
+      "pillar4_general_noncode": {
+        "english_prose_bpb_256": 1.8579,
+        "english_prose_bpb_1024": 1.7147,
+        "math_logic_bpb_256": 3.4428
+      }
+    }
+  ]
+}

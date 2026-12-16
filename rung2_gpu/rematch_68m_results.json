@@ -1,0 +1,331 @@
+{
+  "device": "cuda (NVIDIA L40S)",
+  "torch": "2.7.1+cu126",
+  "triton_status": {
+    "cuda_available": true,
+    "device_is_cuda": true,
+    "triton_installed": true,
+    "triton_gated_latch_active": true,
+    "fla_chunk_kda_active": true,
+    "fla_chunk_gdr_active": true
+  },
+  "selftest": {
+    "status": {
+      "cuda_available": true,
+      "device_is_cuda": true,
+      "triton_installed": true,
+      "triton_gated_latch_active": true,
+      "fla_chunk_kda_active": true,
+      "fla_chunk_gdr_active": true
+    },
+    "latch_parity": {
+      "fwd_out_max_err": 2.384185791015625e-07,
+      "fwd_end_max_err": 1.1920928955078125e-07,
+      "bwd_dx_max_err": 4.76837158203125e-07,
+      "bwd_dlam_max_err": 3.814697265625e-06,
+      "bwd_dinit_max_err": 2.384185791015625e-07
+    },
+    "kda_fla_parity": {
+      "fwd_out_max_err": 0.001622915267944336,
+      "fwd_state_max_err": 0.001001119613647461
+    },
+    "kda_fla_householder_parity": {
+      "fwd_out_max_err": 0.013160347938537598,
+      "fwd_state_max_err": 0.00959622859954834
+    },
+    "kda_fla_bf16_bwd_ok": true,
+    "gdr_fla_bf16_bwd_ok": true
+  },
+  "dataset": {
+    "vocab_size": 50304,
+    "train_tokens": 85001170,
+    "train_code_tokens": 42501147,
+    "train_eng_tokens": 42500023,
+    "val_code_tokens": 2503708,
+    "val_eng_tokens": 2500550,
+    "bytes_per_tok_code": 2.205337,
+    "bytes_per_tok_eng": 4.616569,
+    "prep_wall_s": 63.6
+  },
+  "config": {
+    "preset": "50m",
+    "vocab_size": 50304,
+    "bs": 8,
+    "grad_accum": 4,
+    "seq_len": 1024,
+    "toks_per_step": 32768,
+    "n_steps": 2441,
+    "tokens_per_model": 79986688,
+    "compile": true,
+    "amp": "torch.bfloat16"
+  },
+  "models": [
+    {
+      "tag": "nexus7_kda",
+      "label": "NEXUS-7-KDA (All 5 Zero-Overhead)",
+      "arch": "nexus7_kda",
+      "overrides": {
+        "kda_chunk_size": 64,
+        "logn_ref_len": 1024,
+        "use_novelty": true,
+        "use_novelty_alpha": true,
+        "use_householder": true,
+        "use_gated_v0": true,
+        "use_logn_mla": true,
+        "use_x0_skip": true
+      },
+      "params": 67643899,
+      "train_wall_s": 1163.7,
+      "train_tok_per_s": 68737.3,
+      "peak_vram_gb": 9.79,
+      "max_grad_norm": 16.73,
+      "code_eval": {
+        "bpb_1024": 0.8006,
+        "bpb_4096": 0.7704,
+        "bpb_8192": 0.9316
+      },
+      "eng_eval": {
+        "bpb_1024": 1.2485,
+        "bpb_4096": 1.265
+      },
+      "inference": {
+        "prefill_tok_per_s": 260086.6,
+        "decode_tok_per_s": 112.2,
+        "state_mb_long": 24.659
+      },
+      "learned_gates": {
+        "nov_beta_abs": 0.09585,
+        "nov_alpha_abs": 0.19284,
+        "v0_bias_abs": 0.02633,
+        "v0_weight_rms": 0.03197,
+        "logn_alpha_mean": 0.66494,
+        "x0_scale_abs": 0.26307
+      },
+      "curve": [
+        {
+          "step": 488,
+          "tokens": 15990784,
+          "wall_s": 351.7,
+          "tok_per_s": 45463.6,
+          "code_bpb_1x": 1.0623,
+          "eng_bpb_1x": 1.4974
+        },
+        {
+          "step": 976,
+          "tokens": 31981568,
+          "wall_s": 554.3,
+          "tok_per_s": 57698.4,
+          "code_bpb_1x": 0.9269,
+          "eng_bpb_1x": 1.3669
+        },
+        {
+          "step": 1464,
+          "tokens": 47972352,
+          "wall_s": 758.8,
+          "tok_per_s": 63223.5,
+          "code_bpb_1x": 0.864,
+          "eng_bpb_1x": 1.3003
+        },
+        {
+          "step": 1952,
+          "tokens": 63963136,
+          "wall_s": 962.0,
+          "tok_per_s": 66488.3,
+          "code_bpb_1x": 0.8161,
+          "eng_bpb_1x": 1.255
+        },
+        {
+          "step": 2440,
+          "tokens": 79953920,
+          "wall_s": 1163.2,
+          "tok_per_s": 68733.3,
+          "code_bpb_1x": 0.798,
+          "eng_bpb_1x": 1.2358
+        },
+        {
+          "step": 2441,
+          "tokens": 79986688,
+          "wall_s": 1163.7,
+          "tok_per_s": 68737.3,
+          "code_bpb_1x": 0.7979,
+          "eng_bpb_1x": 1.2358
+        }
+      ]
+    },
+    {
+      "tag": "nexus7_clean",
+      "label": "NEXUS-7-Clean (HH + Gated-v0 + LogN)",
+      "arch": "nexus7_kda",
+      "overrides": {
+        "kda_chunk_size": 64,
+        "logn_ref_len": 1024,
+        "use_novelty": false,
+        "use_novelty_alpha": false,
+        "use_householder": true,
+        "use_gated_v0": true,
+        "use_logn_mla": true,
+        "use_x0_skip": false
+      },
+      "params": 67643744,
+      "train_wall_s": 979.3,
+      "train_tok_per_s": 81680.9,
+      "peak_vram_gb": 9.77,
+      "max_grad_norm": 16.73,
+      "code_eval": {
+        "bpb_1024": 0.8021,
+        "bpb_4096": 0.7698,
+        "bpb_8192": 0.9343
+      },
+      "eng_eval": {
+        "bpb_1024": 1.2488,
+        "bpb_4096": 1.2641
+      },
+      "inference": {
+        "prefill_tok_per_s": 169812.9,
+        "decode_tok_per_s": 77.1,
+        "state_mb_long": 24.642
+      },
+      "learned_gates": {
+        "v0_bias_abs": 0.02696,
+        "v0_weight_rms": 0.03178,
+        "logn_alpha_mean": 0.6777
+      },
+      "curve": [
+        {
+          "step": 488,
+          "tokens": 15990784,
+          "wall_s": 202.5,
+          "tok_per_s": 78954.0,
+          "code_bpb_1x": 1.0708,
+          "eng_bpb_1x": 1.4974
+        },
+        {
+          "step": 976,
+          "tokens": 31981568,
+          "wall_s": 397.1,
+          "tok_per_s": 80537.3,
+          "code_bpb_1x": 0.9258,
+          "eng_bpb_1x": 1.3694
+        },
+        {
+          "step": 1464,
+          "tokens": 47972352,
+          "wall_s": 590.8,
+          "tok_per_s": 81203.0,
+          "code_bpb_1x": 0.8624,
+          "eng_bpb_1x": 1.3008
+        },
+        {
+          "step": 1952,
+          "tokens": 63963136,
+          "wall_s": 784.8,
+          "tok_per_s": 81501.7,
+          "code_bpb_1x": 0.8136,
+          "eng_bpb_1x": 1.2553
+        },
+        {
+          "step": 2440,
+          "tokens": 79953920,
+          "wall_s": 978.9,
+          "tok_per_s": 81680.7,
+          "code_bpb_1x": 0.7971,
+          "eng_bpb_1x": 1.2356
+        },
+        {
+          "step": 2441,
+          "tokens": 79986688,
+          "wall_s": 979.3,
+          "tok_per_s": 81680.9,
+          "code_bpb_1x": 0.797,
+          "eng_bpb_1x": 1.2356
+        }
+      ]
+    },
+    {
+      "tag": "kda",
+      "label": "Kimi-KDA-Hybrid (3:1 Baseline)",
+      "arch": "kda",
+      "overrides": {
+        "kda_chunk_size": 64
+      },
+      "params": 67610888,
+      "train_wall_s": 935.0,
+      "train_tok_per_s": 85544.3,
+      "peak_vram_gb": 9.76,
+      "max_grad_norm": 15.67,
+      "code_eval": {
+        "bpb_1024": 0.8128,
+        "bpb_4096": 0.7852,
+        "bpb_8192": 0.9595
+      },
+      "eng_eval": {
+        "bpb_1024": 1.2607,
+        "bpb_4096": 1.2811
+      },
+      "inference": {
+        "prefill_tok_per_s": 180843.2,
+        "decode_tok_per_s": 85.6,
+        "state_mb_long": 24.642
+      },
+      "learned_gates": {},
+      "curve": [
+        {
+          "step": 488,
+          "tokens": 15990784,
+          "wall_s": 196.6,
+          "tok_per_s": 81341.9,
+          "code_bpb_1x": 1.0926,
+          "eng_bpb_1x": 1.5124
+        },
+        {
+          "step": 976,
+          "tokens": 31981568,
+          "wall_s": 386.6,
+          "tok_per_s": 82714.6,
+          "code_bpb_1x": 0.944,
+          "eng_bpb_1x": 1.3846
+        },
+        {
+          "step": 1464,
+          "tokens": 47972352,
+          "wall_s": 573.3,
+          "tok_per_s": 83677.5,
+          "code_bpb_1x": 0.8753,
+          "eng_bpb_1x": 1.3163
+        },
+        {
+          "step": 1952,
+          "tokens": 63963136,
+          "wall_s": 756.8,
+          "tok_per_s": 84519.9,
+          "code_bpb_1x": 0.825,
+          "eng_bpb_1x": 1.2683
+        },
+        {
+          "step": 2440,
+          "tokens": 79953920,
+          "wall_s": 934.6,
+          "tok_per_s": 85545.3,
+          "code_bpb_1x": 0.8064,
+          "eng_bpb_1x": 1.2479
+        },
+        {
+          "step": 2441,
+          "tokens": 79986688,
+          "wall_s": 935.0,
+          "tok_per_s": 85544.3,
+          "code_bpb_1x": 0.8063,
+          "eng_bpb_1x": 1.248
+        }
+      ]
+    },
+    {
+      "tag": "gdn",
+      "label": "Qwen-GDN-Hybrid (3:1 Fixed)",
+      "arch": "gdn",
+      "params": 66069584,
+      "error": "RuntimeError: NaN/Inf loss at step 2 for gdn"
+    }
+  ],
+  "total_wall_s": 3457.6
+}

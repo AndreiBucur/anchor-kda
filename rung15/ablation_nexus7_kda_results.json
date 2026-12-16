@@ -1,0 +1,264 @@
+{
+  "device": "mps",
+  "config": {
+    "n_layers": 8,
+    "d_model": 128,
+    "n_heads": 4,
+    "d_k": 32,
+    "d_v": 32,
+    "bs": 8,
+    "L": 256,
+    "n_steps": 300
+  },
+  "results": [
+    {
+      "tag": "01_kimi_kda",
+      "label": "Kimi-KDA (Baseline)",
+      "params": 2287192,
+      "overrides": {},
+      "train_wall_s": 193.4,
+      "tok_per_s": 3176.1,
+      "max_grad_norm": 6.68,
+      "bpb_256": 1.8257,
+      "bpb_1024": 2.0163,
+      "bpb_2048": 1.9755,
+      "bpb_4096": 2.2141,
+      "state_kb_4096": 2171.0,
+      "curve": [
+        {
+          "step": 150,
+          "wall_s": 97.4,
+          "bpb_256": 1.9874,
+          "bpb_1024": 2.1836
+        },
+        {
+          "step": 300,
+          "wall_s": 193.4,
+          "bpb_256": 1.8257,
+          "bpb_1024": 2.0163
+        }
+      ]
+    },
+    {
+      "tag": "02_plus_novelty",
+      "label": "+ 1-Step Dual Novelty (beta+alpha)",
+      "params": 2287240,
+      "overrides": {
+        "use_novelty": true,
+        "use_novelty_alpha": true
+      },
+      "train_wall_s": 194.2,
+      "tok_per_s": 3164.3,
+      "max_grad_norm": 6.68,
+      "bpb_256": 1.8264,
+      "bpb_1024": 2.0198,
+      "bpb_2048": 1.9841,
+      "bpb_4096": 2.2234,
+      "state_kb_4096": 2174.0,
+      "curve": [
+        {
+          "step": 150,
+          "wall_s": 97.2,
+          "bpb_256": 1.9907,
+          "bpb_1024": 2.1925
+        },
+        {
+          "step": 300,
+          "wall_s": 194.2,
+          "bpb_256": 1.8264,
+          "bpb_1024": 2.0198
+        }
+      ]
+    },
+    {
+      "tag": "03_plus_householder",
+      "label": "+ Householder beta\u2208(0,2)",
+      "params": 2287192,
+      "overrides": {
+        "use_householder": true
+      },
+      "train_wall_s": 192.2,
+      "tok_per_s": 3197.1,
+      "max_grad_norm": 6.61,
+      "bpb_256": 1.8169,
+      "bpb_1024": 2.0062,
+      "bpb_2048": 1.9652,
+      "bpb_4096": 2.2104,
+      "state_kb_4096": 2171.0,
+      "curve": [
+        {
+          "step": 150,
+          "wall_s": 96.2,
+          "bpb_256": 1.997,
+          "bpb_1024": 2.1924
+        },
+        {
+          "step": 300,
+          "wall_s": 192.2,
+          "bpb_256": 1.8169,
+          "bpb_1024": 2.0062
+        }
+      ]
+    },
+    {
+      "tag": "04_plus_gated_v0",
+      "label": "+ Token-Gated Zero-Init v_0",
+      "params": 2289772,
+      "overrides": {
+        "use_gated_v0": true
+      },
+      "train_wall_s": 193.9,
+      "tok_per_s": 3168.5,
+      "max_grad_norm": 7.72,
+      "bpb_256": 1.8174,
+      "bpb_1024": 2.0093,
+      "bpb_2048": 1.9644,
+      "bpb_4096": 2.1881,
+      "state_kb_4096": 2171.0,
+      "curve": [
+        {
+          "step": 150,
+          "wall_s": 96.9,
+          "bpb_256": 1.9829,
+          "bpb_1024": 2.1805
+        },
+        {
+          "step": 300,
+          "wall_s": 193.9,
+          "bpb_256": 1.8174,
+          "bpb_1024": 2.0093
+        }
+      ]
+    },
+    {
+      "tag": "05_plus_logn_mla",
+      "label": "+ Log-N MLA Scaling",
+      "params": 2287200,
+      "overrides": {
+        "use_logn_mla": true
+      },
+      "train_wall_s": 193.5,
+      "tok_per_s": 3175.6,
+      "max_grad_norm": 6.67,
+      "bpb_256": 1.8193,
+      "bpb_1024": 2.0122,
+      "bpb_2048": 1.9721,
+      "bpb_4096": 2.2152,
+      "state_kb_4096": 2171.0,
+      "curve": [
+        {
+          "step": 150,
+          "wall_s": 97.1,
+          "bpb_256": 1.9861,
+          "bpb_1024": 2.1824
+        },
+        {
+          "step": 300,
+          "wall_s": 193.5,
+          "bpb_256": 1.8193,
+          "bpb_1024": 2.0122
+        }
+      ]
+    },
+    {
+      "tag": "06_plus_x0_skip",
+      "label": "+ Zero-Init x_0 Skip",
+      "params": 2287199,
+      "overrides": {
+        "use_x0_skip": true
+      },
+      "train_wall_s": 192.3,
+      "tok_per_s": 3194.3,
+      "max_grad_norm": 6.68,
+      "bpb_256": 1.8173,
+      "bpb_1024": 2.016,
+      "bpb_2048": 1.9835,
+      "bpb_4096": 2.2207,
+      "state_kb_4096": 2171.0,
+      "curve": [
+        {
+          "step": 150,
+          "wall_s": 96.2,
+          "bpb_256": 1.9862,
+          "bpb_1024": 2.1871
+        },
+        {
+          "step": 300,
+          "wall_s": 192.3,
+          "bpb_256": 1.8173,
+          "bpb_1024": 2.016
+        }
+      ]
+    },
+    {
+      "tag": "07_nexus7_all",
+      "label": "NEXUS-7-KDA (All 5 Zero-Overhead)",
+      "params": 2289835,
+      "overrides": {
+        "use_novelty": true,
+        "use_novelty_alpha": true,
+        "use_householder": true,
+        "use_gated_v0": true,
+        "use_logn_mla": true,
+        "use_x0_skip": true
+      },
+      "train_wall_s": 196.8,
+      "tok_per_s": 3121.4,
+      "max_grad_norm": 7.63,
+      "bpb_256": 1.8066,
+      "bpb_1024": 2.0001,
+      "bpb_2048": 1.9491,
+      "bpb_4096": 2.1889,
+      "state_kb_4096": 2174.0,
+      "curve": [
+        {
+          "step": 150,
+          "wall_s": 98.3,
+          "bpb_256": 1.9804,
+          "bpb_1024": 2.1764
+        },
+        {
+          "step": 300,
+          "wall_s": 196.8,
+          "bpb_256": 1.8066,
+          "bpb_1024": 2.0001
+        }
+      ]
+    },
+    {
+      "tag": "08_nexus7_clean",
+      "label": "NEXUS-7-Clean (Householder + Gated-v0 + LogN-MLA)",
+      "params": 2289780,
+      "overrides": {
+        "use_householder": true,
+        "use_gated_v0": true,
+        "use_logn_mla": true,
+        "use_novelty": false,
+        "use_novelty_alpha": false,
+        "use_x0_skip": false
+      },
+      "train_wall_s": 195.9,
+      "tok_per_s": 3136.0,
+      "max_grad_norm": 7.63,
+      "bpb_256": 1.814,
+      "bpb_1024": 2.0077,
+      "bpb_2048": 1.9643,
+      "bpb_4096": 2.2009,
+      "state_kb_4096": 2171.0,
+      "curve": [
+        {
+          "step": 150,
+          "wall_s": 98.2,
+          "bpb_256": 1.9715,
+          "bpb_1024": 2.1652
+        },
+        {
+          "step": 300,
+          "wall_s": 195.9,
+          "bpb_256": 1.814,
+          "bpb_1024": 2.0077
+        }
+      ]
+    }
+  ]
+}
