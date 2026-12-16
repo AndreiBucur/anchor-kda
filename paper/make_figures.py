@@ -282,7 +282,7 @@ def make_fig2_68m_showdown(s3: dict, s5: dict) -> None:
     ax.set_xlabel("Train-Loop Spend on RTX 4090 (USD, excl. eval)")
     ax.set_ylabel("Curve Code approx. bpb @ 1K (16-batch) ↓")
     ax.set_ylim(0.57, 0.88)
-    ax.set_title("B. Dollars-to-Loss Curve (Both Seeds, Stage 3)")
+    ax.set_title("B. Dollars-to-Loss Curve (Both Seeds)")
     ax.legend(loc="upper right", fontsize=6.8)
 
     # Panel C: 16K Persistent Tensor-State Footprint (MiB = bytes / 1024^2)
@@ -306,7 +306,7 @@ def make_fig2_68m_showdown(s3: dict, s5: dict) -> None:
     ax.set_ylabel("Persistent Tensor State @ 16K (MiB) ↓")
     ax.set_title("C. 16K Logical Tensor-State Payload (B=1)")
 
-    fig.suptitle("68M 1.0B-Token Architecture Showdown (4 Local Implementations + Cross-Host AnchorGDN*)", y=1.02, fontsize=11.0, fontweight="bold")
+    fig.suptitle("68M 1.0B-Token Architecture Comparison (4 Same-Host Local Models + Cross-Host AnchorGDN*)", y=1.02, fontsize=11.0, fontweight="bold")
     fig.tight_layout()
     _save(fig, "fig2_68m_showdown_pareto")
 
@@ -327,7 +327,7 @@ def make_fig3_ablation_and_adamw(s2: dict, s2_nohh: dict, s4: dict) -> None:
         ("Kimi 1.5× LR (sweep max)", m2["07_kimi_lr15x"]["gold_eval"]["code_bpb"]["16384"]["val_bpb"] - ref_16k, C_KIMI),
         ("+ β∈(0,2) + Gated v0†", m2["03_plus_hh_v0"]["gold_eval"]["code_bpb"]["16384"]["val_bpb"] - ref_16k, "#14b8a6"),
         ("AnchorKDA (+LogN)", m2["04_nexus7_clean"]["gold_eval"]["code_bpb"]["16384"]["val_bpb"] - ref_16k, C_NEXUS),
-        ("AnchorKDA-NoHH* (v0+LogN)", m_nohh["gold_eval"]["code_bpb"]["16384"]["val_bpb"] - ref_16k, "#0d9488"),
+        (r"AnchorKDA w/o $\beta\in(0,2)^*$", m_nohh["gold_eval"]["code_bpb"]["16384"]["val_bpb"] - ref_16k, "#0d9488"),
         ("AnchorKDA+Nov+x0", m2["05_nexus7_full"]["gold_eval"]["code_bpb"]["16384"]["val_bpb"] - ref_16k, C_PURP),
     ]
     y_pos = np.arange(len(items))
@@ -351,7 +351,7 @@ def make_fig3_ablation_and_adamw(s2: dict, s2_nohh: dict, s4: dict) -> None:
     s3_items = [
         ("Kimi\n(base)", m2["01_kimi_lr1x"], C_KIMI),
         ("+β∈(0,2)\nonly", m2["02_plus_hh"], C_TF),
-        ("v0+LogN*\n(NoHH)", m_nohh, "#0d9488"),
+        (r"v0+LogN*" + "\n" + r"(no $\beta\in(0,2)$)", m_nohh, "#0d9488"),
         ("AnchorKDA\n(full)", m2["04_nexus7_clean"], C_NEXUS),
     ]
     x = np.arange(len(s3_items))
@@ -510,7 +510,7 @@ def make_fig4_mechanisms(mech: dict, tier_a: dict) -> None:
     ax.set_xticklabels([c[0] for c in cats], fontsize=7.0)
     ax.set_ylim(0.55, 0.91)
     ax.set_ylabel("Mean Gate Magnitude |g_v0| (±1 token SE)")
-    ax.set_title("D. 164M Token-Type & Novelty Profile (Real SEs)")
+    ax.set_title(r"D. 164M Token-Type & Novelty Profile ($\pm 1$ SE)")
 
     fig.suptitle(f"Activation Traces & v0 Vector Geometry on Intact Checkpoints (init β>1 ≈ {init_pct:.1f}%)", y=1.01, fontsize=11.1, fontweight="bold")
     fig.tight_layout()
@@ -599,7 +599,7 @@ def make_fig5_tier_a_causal(tier_a: dict) -> None:
     ax.invert_yaxis()
     ax.set_xlim(-0.045, max(0.175, ax.get_xlim()[1] * 1.15))
     ax.set_xlabel("Code 8K Δbpb vs Unperturbed Model (negative = better)")
-    ax.set_title("B. Causal Interventions @ 8K Code (disable_v0 = +0.63 to +0.93)")
+    ax.set_title("B. Causal Interventions @ 8K Code (Zero gate = +0.63 to +0.93)")
     ax.legend(loc="lower right", fontsize=7.2)
 
     # Panel C: A4 Direct FP32 Attention Effective Support N_eff = exp(H) across positions 511 -> 8191
