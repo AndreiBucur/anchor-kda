@@ -45,6 +45,14 @@ def main(argv: list[str] | None = None) -> None:
     decode_mps = _load("paper/decode_bench.json")
     mech = _load("paper/mechanism_analysis.json")
     geom = _load("paper/geometry_check.json")
+    overlap = _load("paper/overlap_audit.json")
+    pref_prefix = _load("paper/preflight_prefix.json")
+    pref_slices = _load("paper/preflight_slices.json")
+    clean16 = _load("paper/clean_single_doc_68m_164m.json")
+    zeroshot = _load("paper/zeroshot_eval.json")
+    swla = _load("paper/swla_niah.json")
+    fac2x2 = _load("paper/factorial_2x2_200m.json")
+    v0mech = _load("paper/v0_mechanism_200m.json")
 
     docs = {
         "tex": (REPO / "paper/anchor_kda.tex").read_text(encoding="utf-8"),
@@ -148,6 +156,9 @@ def main(argv: list[str] | None = None) -> None:
                 for mode in ("eager", "fused_0byte", "fused_absorbed"):
                     val = _fmt_tok(entry["by_batch"]["16"][ctx][mode]["median_tok_per_s"])
                     checks.append((f"CUDA B=16 {scale} {role} {ctx} {mode}", val, "tex"))
+            for mode in ("eager", "fused_0byte", "fused_absorbed"):
+                pk = _fmt_tok(entry["by_batch"]["16"]["16384"][mode]["peak_cuda_mib"])
+                checks.append((f"CUDA B=16 {scale} {role} 16K peak_mib {mode}", pk, "tex"))
             checks.append((f"CUDA {scale} {role} sha8", entry["sha256_prefix"][:8], "tex"))
     for scale in ("68M (s137)", "164M (s42)"):
         mps_a = decode_mps["pairs"][scale]["anchor"]["horizons"]["16384"]
@@ -163,6 +174,97 @@ def main(argv: list[str] | None = None) -> None:
     g12 = geom["models"]["anchor_164m_s42"]["mean"]["12"]
     checks.append(("geom 164M L12 cross_term", f"{g12['cross_term']:.3f}", "tex"))
     checks.append(("geom 164M L12 energy_ratio", f"{g12['energy_ratio']:.3f}", "tex"))
+
+    # 3e. Exact train/val overlap audit & 4K single-document prefix checks
+    rp = overlap["route_panels"]
+    checks.append(("overlap route python hits", f"{rp['python_total']['hits']}/{rp['python_total']['n']}", "tex"))
+    checks.append(("overlap route confirm eng hits", f"{rp['panels']['confirm_eng']['hits']}/{rp['panels']['confirm_eng']['n']}", "tex"))
+    h_tgt = overlap["hold200_target_clean"]
+    checks.append(("overlap hold200 tgt code dropped", f"{h_tgt['n_code_dropped']}/256", "tex"))
+    checks.append(("overlap hold200 tgt eng dropped", f"{h_tgt['n_eng_dropped']}/256", "tex"))
+    for arm in ("baseline", "detached", "static", "half_tanh", "signed"):
+        checks.append((f"overlap hold200 tgt {arm}", f"{h_tgt['arms_3seed'][arm]['mean_3seed']:.5f}", "tex"))
+    checks.append(("overlap hold200 tgt signed delta", f"{h_tgt['arms_3seed']['signed']['delta_vs_baseline']:+.5f}", "tex"))
+    checks.append(("overlap hold200 tgt half share", f"{h_tgt['arms_3seed']['half_tanh']['share_of_signed_gain_pct']:.1f}", "tex"))
+    checks.append(("overlap hold200 tgt static share", f"{h_tgt['arms_3seed']['static']['share_of_signed_gain_pct']:.1f}", "tex"))
+    h_full = overlap["hold200_full_window_clean"]
+    checks.append(("overlap hold200 full code dropped", f"{h_full['n_code_dropped']}/256", "tex"))
+    checks.append(("overlap hold200 full signed", f"{h_full['arms_3seed']['signed']['mean_3seed']:.5f}", "tex"))
+    ta_ov = overlap["tier_a_16k_target_clean"]["code"]
+    checks.append(("overlap tier_a 68m clean diff", f"{ta_ov['pairs']['68m_s137']['clean']['common_fixed_anchor_minus_kimi']:+.4f}", "tex"))
+    checks.append(("overlap tier_a 164m clean diff", f"{ta_ov['pairs']['164m_s42']['clean']['common_fixed_anchor_minus_kimi']:+.4f}", "tex"))
+    for dom in ("eng", "code"):
+        for role in ("anchor", "kimi"):
+            c = pref_prefix["domains"][dom][role]["contrasts"]
+            checks.append((f"preflight 4k {dom} {role} donor-short", f"{c['donor_minus_short']['mean']:+.4f}", "tex"))
+            checks.append((f"preflight 4k {dom} {role} donor-real", f"{c['donor_minus_real']['mean']:+.4f}", "tex"))
+    checks.append(("preflight 4k code diff donor-real", f"{pref_prefix['domains']['code']['anchor_minus_kimi']['donor_minus_real']['mean']:+.4f}", "tex"))
+    checks.append(("preflight tier_a single_doc code", f"{pref_slices['68m_s137']['code']['n_single_doc']}/10", "tex"))
+    checks.append(("preflight tier_a single_doc eng", f"{pref_slices['68m_s137']['eng']['n_single_doc']}/10", "tex"))
+
+    # 3f. Strictly 0%-overlap pure single-document 1K-16K + foreign-prefix controls
+    checks.append(("clean16 pool sha12", clean16["pool_meta"]["pool_sha256"][:12], "tex"))
+    for mkey in ("kimi_68m_s137", "anchor_68m_s137", "kimi_164m_s42", "anchor_164m_s42"):
+        for mode in ("native", "ssmax_1.0"):
+            for dom in ("code", "eng"):
+                r = clean16["models"][mkey][mode][dom]
+                for L in ("1024", "4096", "8192", "16384"):
+                    checks.append((f"clean16 {mkey} {mode} {dom} {L}", f"{r['by_len'][L]['mean_bpb']:.4f}", "tex"))
+                checks.append((f"clean16 {mkey} {mode} {dom} fgn", f"{r['foreign_control']['foreign_mean_bpb']:.4f}", "tex"))
+                checks.append((f"clean16 {mkey} {mode} {dom} r>f", f"{r['foreign_control']['real_prefix_gain_bpb']:+.4f}", "tex"))
+
+    # 3g. Standardized zero-shot benchmark suite (WikiText-103, PIQA, ARC-E, WinoGrande, HellaSwag 2K)
+    for pair in ("68m_s137", "164m_s42"):
+        pd = zeroshot["pairs"][pair]
+        for role in ("kimi", "anchor"):
+            r = pd[role]
+            checks.append((f"zs {pair} {role} wt103 ppl", f"{r['wikitext103']['ppl']:.2f}", "tex"))
+            checks.append((f"zs {pair} {role} wt103 bpb", f"{r['wikitext103']['exact_bpb']:.4f}", "tex"))
+            checks.append((f"zs {pair} {role} piqa_norm", f"{r['piqa']['acc_norm'] * 100:.2f}", "tex"))
+            checks.append((f"zs {pair} {role} arc_norm", f"{r['arc_easy']['acc_norm'] * 100:.2f}", "tex"))
+            checks.append((f"zs {pair} {role} wg", f"{r['winogrande']['acc'] * 100:.2f}", "tex"))
+            checks.append((f"zs {pair} {role} hs_norm", f"{r['hellaswag_std']['acc_norm'] * 100:.2f}", "tex"))
+        pr = pd["paired_anchor_minus_kimi"]
+        checks.append((f"zs {pair} wt103 ppl red%", f"{(1.0 - pr['wikitext103_bpb']['ppl_ratio']) * 100:.2f}", "tex"))
+        checks.append((f"zs {pair} piqa diff", f"{pr['piqa_acc_norm']['diff_pp']:+.2f}", "tex"))
+        checks.append((f"zs {pair} hs diff", f"{pr['hellaswag_std_acc_norm']['diff_pp']:+.2f}", "tex"))
+
+    # 3h. Training-free SWLA + Fixed Log-N NIAH (4 models x 4 conditions x 4 lengths)
+    for mkey in ("kimi_68m_s137", "anchor_68m_s137", "kimi_164m_s42", "anchor_164m_s42"):
+        for cond in ("native", "fixed_logn", "swla_only", "swla_fixed_logn"):
+            for L in ("1024", "4096", "8192", "16384"):
+                cell = swla["models"][mkey]["conditions"][cond][L]
+                checks.append((f"swla {mkey} {cond} {L} acc", f"{cell['exact_acc'] * 100:.1f}", "tex"))
+                checks.append((f"swla {mkey} {cond} {L} nll", f"{cell['target_nll']:.2f}", "tex"))
+
+    # 3i. Clean 2x2 matched-init factorial (B01, B13, B02, B16 at 200M, seed 42)
+    checks.append(("fac2x2 B13 sha12", fac2x2["meta"]["weights_sha256"]["B13"][:12], "tex"))
+    checks.append(("fac2x2 B16 sha12", fac2x2["meta"]["weights_sha256"]["B16"][:12], "tex"))
+    for arm in ("base", "logn", "signed", "signed_logn"):
+        h = fac2x2["hold200"][arm]
+        checks.append((f"fac2x2 {arm} hold full", f"{h['full_mean']:.5f}", "tex"))
+        checks.append((f"fac2x2 {arm} hold clean", f"{h['clean_mean']:.5f}", "tex"))
+        for dom in ("code", "eng"):
+            for mode in ("native", "ssmax_1.0"):
+                v16 = fac2x2["clean_single_doc_16k"][arm][mode][dom]["by_len"]["16384"]
+                checks.append((f"fac2x2 {arm} {dom} {mode} 16K", f"{v16:.4f}", "tex"))
+    add = fac2x2["hold200_additivity"]
+    checks.append(("fac2x2 v0 share%", f"{add['v0_share_of_both_pct']:.1f}", "tex"))
+    checks.append(("fac2x2 logn share%", f"{add['logn_share_of_both_pct']:.1f}", "tex"))
+
+    # 3j. Three-seed 15-checkpoint 200M v0 representation & negative-gate mechanism audit
+    for arm in ("baseline", "detached", "static", "half_tanh", "signed"):
+        m = v0mech["arms"][arm]["mean_3seed"]
+        dm = m["deeper_mean"]
+        checks.append((f"v0mech {arm} rms", f"{m['v0_rms']:.4f}", "tex"))
+        checks.append((f"v0mech {arm} eff_rank", f"{m['v0_eff_rank']:.2f}", "tex"))
+        checks.append((f"v0mech {arm} tok_cos", f"{m['v0_token_cos']:.4f}", "tex"))
+        checks.append((f"v0mech {arm} vs_base", f"{m['v0_cos_vs_baseline']:.4f}", "tex"))
+        checks.append((f"v0mech {arm} raw_cos", f"{dm['raw_v0_cos']:+.4f}", "tex"))
+        checks.append((f"v0mech {arm} mix_cos", f"{dm['mixed_v0_cos']:+.4f}", "tex"))
+        checks.append((f"v0mech {arm} cross", f"{dm['cross_term']:+.4f}", "tex"))
+        checks.append((f"v0mech {arm} energy", f"{dm['energy_ratio']:.3f}", "tex"))
+        checks.append((f"v0mech {arm} corr", f"{dm['gate_rawcos_corr']:+.4f}", "tex"))
 
     # 4. Verify intact checkpoint SHA-256 hashes on disk & printed prefixes in tex
     expected_ckpts = {
@@ -182,7 +284,8 @@ def main(argv: list[str] | None = None) -> None:
         if not p.exists():
             missing_ckpts.append(rel)
         else:
-            sha = hashlib.sha256(p.read_bytes()).hexdigest()
+            with p.open("rb") as f:
+                sha = hashlib.file_digest(f, "sha256").hexdigest()
             if sha != pref:
                 bad_ckpts.append((rel, f"got {sha} != {pref}"))
             else:

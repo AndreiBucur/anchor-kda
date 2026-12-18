@@ -37,7 +37,7 @@ DETACHED = {"D01": ("detached", 42, 200), "D02": ("detached", 137, 200)}
 
 def matched_model(name, seed, cfg, dry):
     overrides = dict(detach_v0=name == "detached", use_householder=name.endswith("_hh"), use_gated_v0=name not in ("base", "logn"),
-                     gate_kind=name if name in ("positive", "static", "half_tanh", "rectified") else "signed",
+                     gate_kind=name if name in ("positive", "static", "half_tanh", "rectified", "convex") else "signed",
                      use_logn_mla="logn" in name, logn_ref_len=1024, use_novelty=False,
                      use_novelty_alpha=False, use_x0_skip=False, kda_chunk_size=16 if dry else 64)
     with torch.random.fork_rng(devices=[]):

@@ -166,11 +166,12 @@ class _FastKDABlock:
                     g_v0 = torch.tanh(z).clamp_min(0.0)
                 elif self.gate_kind == "rectified":
                     g_v0 = z.clamp_min(0.0)
-                elif self.gate_kind == "positive":
+                elif self.gate_kind in {"positive", "convex"}:
                     g_v0 = torch.sigmoid(z)
                 else:
                     g_v0 = torch.tanh(z)
-                v = v_raw + g_v0.unsqueeze(-1).to(v_raw.dtype) * v0
+                g_u = g_v0.unsqueeze(-1).to(v_raw.dtype)
+                v = (v_raw + g_u * (v0 - v_raw)) if self.gate_kind == "convex" else (v_raw + g_u * v0)
             else:
                 v = v_raw + self.static_g.to(v_raw.dtype) * v0
         else:

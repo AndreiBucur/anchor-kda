@@ -102,8 +102,12 @@ The [prior-work review](FEEDBACK_PRIOR_WORK.md) distinguishes established value 
 pytest -v tests/
 python3 paper/audit_tier_a.py
 python3 paper/paired_controls.py
+python3 -m paper.overlap_audit --verify
+python3 -m paper.v0_mechanism_200m --verify
+python3 -m paper.factorial_2x2_200m --verify
 python3 paper/tier_tables.py --write
 python3 paper/verify_tables.py
+python3 paper/verify_feedback.py
 python3 paper/make_figures.py
 cd paper && tectonic anchor_kda.tex
 

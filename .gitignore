@@ -10,7 +10,7 @@ __pycache__/
 .DS_Store
 rung1/cache/
 rung15/ckpts/
-rung2_gpu/runs/
+rung2_gpu/runs
 rung2_gpu/*_launch.log
 paper/*.tar.gz
 output/*.zip

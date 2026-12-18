@@ -1,4 +1,4 @@
-name: Verify Paper Tables & Core Tests
+name: Verify Paper Tables & Full Test Suite
 
 on:
   push:
@@ -22,13 +22,18 @@ jobs:
           pip install --index-url https://download.pytorch.org/whl/cpu torch
           pip install -e ".[dev]"
 
-      - name: Audit paper tables and raw JSON logs
+      - name: Audit paper tables, feedback verifiers, and raw JSON logs
         run: |
           python3 paper/verify_tables.py
           python3 paper/audit_tier_a.py
+          python3 -m paper.overlap_audit --verify
+          python3 -m paper.v0_mechanism_200m --verify
+          python3 -m paper.factorial_2x2_200m --verify
+          python3 paper/verify_feedback.py
           python3 paper/paired_controls.py > /dev/null
+          git diff --exit-code paper/paired_controls.json
           python3 -m paper.kda_evidence > /dev/null
 
-      - name: Run core architecture, causality, and fast-decode tests
+      - name: Run full architecture, causality, probe, and fast-decode test suite
         run: |
-          pytest -v tests/test_fast_decode.py tests/test_tier_a.py tests/test_option_b.py tests/test_anti_cheat.py
+          pytest -v tests/

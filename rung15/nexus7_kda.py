@@ -203,7 +203,7 @@ class NEXUS7KDABlock(nn.Module):
         if use_novelty_alpha:
             self.nov_scale_alpha = nn.Parameter(torch.zeros(n_heads))
         self.gate_kind = gate_kind
-        if gate_kind not in {"signed", "static", "positive", "half_tanh", "rectified"}:
+        if gate_kind not in {"signed", "static", "positive", "half_tanh", "rectified", "convex"}:
             raise ValueError(f"Unknown gate kind {gate_kind}")
         if use_gated_v0 and gate_kind == "static":
             self.static_gate = nn.Parameter(torch.zeros(n_heads))
@@ -212,7 +212,10 @@ class NEXUS7KDABlock(nn.Module):
             with torch.random.fork_rng(devices=[]):
                 self.gates_proj_v0 = nn.Linear(d_model, n_heads, bias=True)
             nn.init.zeros_(self.gates_proj_v0.weight)
-            nn.init.constant_(self.gates_proj_v0.bias, math.log(0.05 / 0.95) if gate_kind == "positive" else 0.)
+            nn.init.constant_(
+                self.gates_proj_v0.bias,
+                math.log(0.05 / 0.95) if gate_kind in {"positive", "convex"} else 0.0,
+            )
 
         self.g_out = nn.Linear(d_model, self.v_total, bias=False)
         self.head_norm = RMSNorm(d_v)
@@ -233,7 +236,7 @@ class NEXUS7KDABlock(nn.Module):
             return torch.tanh(z).clamp_min(0.)
         if self.gate_kind == "rectified":
             return z.clamp_min(0.)
-        return torch.sigmoid(z) if self.gate_kind == "positive" else torch.tanh(z)
+        return torch.sigmoid(z) if self.gate_kind in {"positive", "convex"} else torch.tanh(z)
 
     def init_state(
         self,
@@ -275,7 +278,10 @@ class NEXUS7KDABlock(nn.Module):
 
         if self.use_gated_v0 and v0 is not None:
             g_v0 = self.value_gate(h).transpose(1, 2).unsqueeze(-1).to(v_raw.dtype)
-            v = v_raw + g_v0 * v0
+            if self.gate_kind == "convex":
+                v = v_raw + g_v0 * (v0 - v_raw)
+            else:
+                v = v_raw + g_v0 * v0
         else:
             v = v_raw
 
@@ -337,7 +343,10 @@ class NEXUS7KDABlock(nn.Module):
 
         if self.use_gated_v0 and v0 is not None:
             g_v0 = self.value_gate(h).unsqueeze(-1).to(v_raw.dtype)
-            v = v_raw + g_v0 * v0
+            if self.gate_kind == "convex":
+                v = v_raw + g_v0 * (v0 - v_raw)
+            else:
+                v = v_raw + g_v0 * v0
         else:
             v = v_raw
 

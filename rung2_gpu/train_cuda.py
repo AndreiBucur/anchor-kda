@@ -102,6 +102,9 @@ def build_arch(
         return mk_tf(cfg)
     if arch in ("transformer", "tf_pp"):
         return TransformerPP(cfg)
+    if arch == "transformer_rope":
+        cfg.extra["use_rope"] = True
+        return TransformerPP(cfg)
     if arch == "qwen_gdn":
         return QwenGDNHybrid(cfg)
     if arch == "anchor_gdn":
@@ -206,6 +209,7 @@ def main():
             "kda",
             "qwen_gdn",
             "transformer",
+            "transformer_rope",
             "gdn",
             "mla",
             "tf",

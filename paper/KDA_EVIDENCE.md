@@ -1,6 +1,6 @@
 # What AnchorKDA already demonstrates
 
-15 December 2026 · [Main study](README.md) · [Research timeline](../lab/TIMELINE.md) · [Recompute the comparisons](kda_evidence.py)
+18 December 2026 · [Main study](README.md) · [Research timeline](../lab/TIMELINE.md) · [Recompute the comparisons](kda_evidence.py)
 
 **The strongest result is better next-token prediction at similar training throughput and memory use.** The reference is our local Kimi-style KDA hybrid. All comparisons below use existing results. No new training or cloud charges.
 
@@ -36,8 +36,17 @@ A follow-up inference-only decode benchmark on the saved 68M (`s137`) and 164M (
 
 A retrospective check of the [sampled 1K training curves](../rung2_gpu/run_stage3_chinchilla.py) compares the actual AnchorKDA measurement near 900M tokens with KDA near 1B. For seed 42 the earlier AnchorKDA point beat both final KDA scores at 9.5% lower training cost. For seed 137 it beat English but missed code by 0.0021 bpb at 8.9% lower cost. These 16-batch measurements do not support a reliable 10% cost saving across seeds. Training time excludes evaluation and setup.
 
+## 18 December 2026 verification & mechanistic additions
+
+Six additional audited studies (all folded into [`anchor_kda.pdf`](anchor_kda.pdf) and verified by `paper/verify_tables.py`) strengthen the attribution and address overlap, OOD, and retrieval caveats directly:
+- **Zero-overlap single-document 1K→16K (`clean_single_doc_68m_164m.json`, `overlap_audit.json`):** Filtering cross-repo duplicates (`129`-token exact match vs. `train.bin`) yields `19` Python and `20` English pure single documents (`0` `<|endoftext|>` boundaries). Under common fixed Log-$N$ at 16K, AnchorKDA beats Kimi-KDA across all 4 scale×domain cells (`-0.05935` / `-0.03703` bpb at 68M; `-0.01699` / `-0.03821` at 164M), with `+0.195–0.326` bpb real-vs-foreign 16K context gain.
+- **Standardized OOD zero-shot suite (`zeroshot_eval.json`):** WikiText-103 test perplexity drops `-5.45%` at 68M (`63.75 → 60.28`) and `-5.41%` at 164M (`48.70 → 46.07`); 68M gains on PIQA (`+2.45 pp`, `p=0.0048`) and standard-prompt HellaSwag 2K (`+2.45 pp`, `p=0.0014`), while 164M PIQA/HellaSwag and all ARC-Easy/WinoGrande contrasts are statistical ties (`p ≥ 0.21`).
+- **Training-free SWLA + fixed Log-$N$ NIAH (`swla_niah.json`):** Rescues NoPE-trained Kimi-KDA 16K NIAH from `0.0%` (`11.36–11.72` NLL) to `5.6%` (`5.46` NLL, 68M) and `14.4%` (`5.29` NLL, 164M), empirically validating Liu et al. (2026, `arXiv:2610.10114`), while exposing negative interaction when replacing AnchorKDA's learned affine Log-$N$ at 1K.
+- **15-checkpoint 3-seed $v_0$ mechanism audit (`v0_mechanism_200m.json`):** Layer-0 centered Roy–Vetterli effective rank climbs strictly monotonically with Table 10 loss on `3/3` seeds (`25.71 → 33.49`, `+30.3%`) while token anisotropy falls `-33.2%` (`0.3958 → 0.2642`) and deeper KDA layers perform online redundancy cancellation (`corr(g_t, cos(v_raw, v0)) = -0.155`, cross-term `-0.152`).
+- **Clean 2×2 matched-init factorial (`factorial_2x2_200m.json`):** On seed 42 (200M tokens, zero $\beta \in (0,2)$, zero RNG shift), 1K gains are linearly additive (`90.7%` $v_0$, `9.3%` learned Log-$N$, interaction `+0.000002`), and at 16K on pure single docs, **`v_0`-only (`B02`) + training-free fixed Log-$N$** (`0.6783` Code / `1.5022` Eng) beats both `base+fixed` (`-0.0336 / -0.0172` bpb, CIs excluding zero) and trained `signed_logn` (`0.6859 / 1.5108`).
+
 ## Decision
 
-Keep the quality result, the 3-seed matched-init direct-gradient / negative-gate-sign findings ([`option_b_results.json`](option_b_results.json)), and the RTX 4090 / Apple M1 `FastKDADecoder` benchmarks ([`decode_bench_cuda.json`](decode_bench_cuda.json), [`decode_bench.json`](decode_bench.json)) in the main paper. Archive the later damage and replay work as supporting research. Scaling beyond 164M (1.5B tokens), fresh Log-N-only training runs, long-context mid-training for retrieval, and CUDA Graphs / fused Triton decode kernels remain the main open follow-up directions.
+Keep the quality result, the 3-seed matched-init direct-gradient / negative-gate-sign & 15-checkpoint mechanistic findings ([`option_b_results.json`](option_b_results.json), [`v0_mechanism_200m.json`](v0_mechanism_200m.json)), the clean 2×2 factorial ([`factorial_2x2_200m.json`](factorial_2x2_200m.json)), the zero-overlap single-doc / OOD zero-shot / SWLA studies, and the RTX 4090 / Apple M1 `FastKDADecoder` benchmarks ([`decode_bench_cuda.json`](decode_bench_cuda.json), [`decode_bench.json`](decode_bench.json)) in the main paper. Archive the later damage and replay work as supporting research. Scaling beyond 164M (1.5B tokens), matched RWKV-7 convex `[0,1]` gate comparisons, multi-seed 2×2 replication (`seeds 137, 2026`), a strong RoPE+YaRN `Transformer++` baseline, long-context mid-training for retrieval, and CUDA Graphs / fused Triton decode kernels remain the main open follow-up directions.
 
 Run `python3 -m paper.kda_evidence` from the repository root for the per-pair numbers, and `python3 paper/verify_tables.py` for the table and checkpoint audit. The [research timeline](../lab/TIMELINE.md) preserves negative results and earlier studies.

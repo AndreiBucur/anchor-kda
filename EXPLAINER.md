@@ -54,7 +54,8 @@ We evaluated frozen checkpoints on the **exact same final 512 tokens** as contex
 
 - **The honest result:** Simply turning on fixed Log-N at inference recovers **~70–85%** of the baseline's 16K gap at 68M—and on 164M 16K code, unmodified Kimi-KDA with fixed Log-N (`0.5385 bpb`) actually **beats** trained AnchorKDA with learned slopes (`0.5626 bpb`).
 - When **both** models get the exact same fixed Log-N rule (purple vs. light blue in Panel A), AnchorKDA still leads at 68M code (`-0.0365 bpb`) and on English at both scales, while the 164M code gap (`-0.0137 bpb`) has a 95% confidence interval that crosses zero (`[-0.0303, +0.0020]`).
-- **Takeaway:** Long-context hybrid papers should always compare against a common fixed-temperature baseline on identical targets so runtime temperature scaling isn't mistaken for a training breakthrough.
+- **Takeaway:** Long-context hybrid papers should always compare against a common fixed-temperature baseline on identical targets so runtime temperature scaling isn't mistaken for a training breakthrough. Moreover, on a newly built **strictly 0%-overlap, 100% single-document 16K pool** (`19` Python + `20` English documents, `0` `<|endoftext|>` boundaries, [`paper/clean_single_doc_68m_164m.json`](paper/clean_single_doc_68m_164m.json)), AnchorKDA still beats Kimi-KDA across **all 4 scale × domain cells** under common fixed Log-N (`-0.0594` / `-0.0370 bpb` at 68M; `-0.0170` / `-0.0382 bpb` at 164M), with both models extracting `+0.20–0.32 bpb` of real-vs.-foreign 16K prefix signal.
+- **Clean 2×2 separation & training-free SWLA (`paper/factorial_2x2_200m.json`, `paper/swla_niah.json`):** A zero-confound 2×2 matched-init factorial at 200M (`B01 base`, `B13 logn`, `B02 signed`, `B16 signed_logn`) confirms `v0` drives `90.7%` of the 1K gain and combines linearly with Log-N, yet at 16K **`v0`-only trained + training-free fixed Log-N** (`0.6783` Code / `1.5022` Eng) beats training with learned Log-N (`0.6859 / 1.5108`). Pairing training-free SWLA with fixed Log-N (Liu et al., 2026) rescues NoPE-trained Kimi-KDA 16K NIAH from `0.0%` to `5.6%` (68M) and `14.4%` (164M, exceeding 1K `12.2%`), whereas trained affine Log-N can interfere with training-free SWLA at 164M. **Best practical recipe:** train with signed `v0` alone, keep sparse NoPE MLA unscaled in pretraining, and apply fixed Log-N (plus SWLA for retrieval) at inference.
 
 ### Surprise #2: Why the `v0` shortcut actually works (3-seed matched-init proof)
 
@@ -70,7 +71,7 @@ To isolate `v0` completely (turning Log-N and `beta in (0,2)` **off**), we train
 
 Two real scientific takeaways jump out of this table:
 1. **Negative gates matter in KDA—opposite of standard Transformers.** In standard softmax Transformers (SATFormer, TMLR 2026), positive-only ReLU gates beat signed `tanh`. In KDA linear-attention layers, **negative gates account for 25.6% of the total gain**, beating both `max(0, tanh)` and ReLU.
-2. **Gradient *direction* drives the gain.** Blocking only the backward gradient through `v0` destroys the entire benefit on all 3 seeds. Short 5M-token branch switches from identical optimizer states confirm that restoring the **gradient direction** (at normal magnitude) recovers the gain, while merely boosting gradient magnitude fails.
+2. **Gradient *direction* drives the gain—by de-anisotropizing Layer-0 values while deeper layers cancel redundancy.** Blocking only the backward gradient through `v0` destroys the entire benefit on all 3 seeds, and 5M-token switches confirm gradient *direction* (not norm) drives it. Auditing all 15 200M checkpoints ([`paper/v0_mechanism_200m.json`](paper/v0_mechanism_200m.json)) reveals *how*: the direct gradient raises Layer-0's Roy–Vetterli effective rank by **`+30.3%`** (`25.71 → 33.49`, strictly monotonic with Table 10 loss on `3/3` seeds) and cuts token-to-token cosine anisotropy by **`-33.2%`** (`0.3958 → 0.2642`), while deeper KDA layers dynamically gate `v0` against redundant directions (`corr(g_t, cos(v_raw, v0)) = -0.155`, cross-term `-0.152`).
 
 ---
 
@@ -78,18 +79,19 @@ Two real scientific takeaways jump out of this table:
 
 In naive PyTorch decoding, compressed-cache attention (MLA) re-expands all `T` past cached tokens every step, slowing down sharply as sequences reach 16K. Normally you can mathematically fold ("absorb") the up-projection matrix into the query—except our models apply RMSNorm *after* up-projecting keys, which breaks standard linear absorption.
 
-We noticed RMSNorm is just a fixed weight vector times **one scalar** per past token and head. Caching that single scalar (`+3.0%` active cache memory) makes absorption **mathematically exact** (`<= 2.77e-5` FP32 logit error, zero retraining) and keeps batched (`B=16`) 164M throughput on an RTX 4090 flat from 1K (`2,783 tok/s`) all the way to 16K (**`2,830 tok/s`**, **5.14× faster** than naive eager PyTorch `550 tok/s`, and within `0.3%` of Kimi-KDA's `2,839 tok/s`).
+We noticed RMSNorm is just a fixed weight vector times **one scalar** per past token and head. Caching that single scalar (`+3.0%` logical cache size) makes absorption **mathematically exact** (`<= 2.77e-5` FP32 logit error, zero retraining), keeps batched (`B=16`) 164M throughput on an RTX 4090 flat from 1K (`2,783 tok/s`) all the way to 16K (**`2,830 tok/s`**, **5.14× faster** than naive eager PyTorch `550 tok/s`, within `0.3%` of Kimi-KDA's `2,839 tok/s`), and actually **cuts real peak GPU VRAM by `25.5%`** (`3,865.8 → 2,881.7 MiB`, saving nearly `1 GiB` by avoiding eager MLA's transient key/value expansion buffers).
 
-*(Honest caveat: at single-request `B=1` 164M 16K, AnchorKDA still trails Kimi-KDA by `6.4%–7.3%`, and on Apple M1 MPS at short 1K context, absorption adds overhead at 164M before delivering `4.2×–5.8×` speedups at 16K.)*
+*(Honest caveat: at single-request `B=1` 164M 16K, AnchorKDA still trails Kimi-KDA by `6.4%–7.3%`. On Apple M1 MPS, `fused_absorbed` delivers `4.2×–5.8×` speedups at 16K; an earlier 164M 1K MPS median dip (`8.52 tok/s`) had bimodal trials `[8.52, 5.20, 29.12]` from macOS thermal/memory throttling rather than absorption overhead—on RTX 4090 CUDA, 164M 1K speeds up cleanly by `+23.5%`.)*
 
 ---
 
 ## 6. What Did *Not* Work (And Open Limits)
 
-- **HellaSwag (500 items):** Effectively tied across all scales (differences smaller than the ~2.1% standard error).
-- **Exact long-range needle copying (NIAH):** Near 0% exact greedy match past 1K on most base checkpoints without long-context mid-training.
+- **Standardized zero-shot benchmarks ([`paper/zeroshot_eval.json`](paper/zeroshot_eval.json)):** AnchorKDA cuts out-of-distribution WikiText-103 perplexity by **`-5.45%`** (`63.75 → 60.28`, 68M) and **`-5.41%`** (`48.70 → 46.07`, 164M), improves 68M PIQA (`+2.45 pp`, `p=0.0048`) and standard-prompt 2,000-item HellaSwag (`+2.45 pp`, `p=0.0014`) with smaller positive trends at 164M (`+0.60 / +0.95 pp`, `p ≥ 0.21`), and ties statistically on ARC-Easy and near-chance WinoGrande (`p ≥ 0.21`).
+- **Exact long-range needle copying (NIAH) & SWLA ([`paper/swla_niah.json`](paper/swla_niah.json)):** Without long-context mid-training, unmodified base checkpoints collapse to `0%` at 8K–16K. Training-free SWLA+Log-N (Liu et al., `arXiv:2610.10114`) rescues NoPE-trained Kimi-KDA from `0.0%` to `5.6%` (68M) and `14.4%` (164M, matching 1K), whereas learned affine Log-N in AnchorKDA can disrupt fixed replacement at 164M (`1K: 14.4% → 1.1%`).
+- **Cross-repo Python overlap:** Because we split by `repo_name` without cross-repo deduplication, `32.0%` of `hold200` Python scored-target windows (`0.8%` English) share a 129-token match with the 1.01B training archive. Dropping all overlapping windows preserves every Table 10 ranking and slightly enlarges the signed-vs-baseline gain (`-1.53% → -1.55%`, [`paper/overlap_audit.json`](paper/overlap_audit.json)), and our dedicated `0%`-overlap single-document 16K pool confirms all 16K conclusions cleanly.
 - **Distraction / distant-recall probes:** Flipped sign across seeds in the 200M study, so we make no claim of distraction resistance.
-- **Open scope:** Scaling past 164M (1.5B tokens), multi-seed 164M runs, standalone Log-N-only training runs, and RoPE/YaRN Transformer baselines remain open.
+- **Open scope:** Scaling past 164M (1.5B tokens), multi-seed 164M and multi-seed 2×2 runs, RWKV-7 convex `[0,1]` lerp training runs (implemented and tested), and 1B-token RoPE/YaRN Transformer baselines remain open.
 
 ---
 

@@ -237,8 +237,64 @@ class QwenGDNBlock(nn.Module):
         return x, (S_new, new_conv_buf)
 
 
+def _rope_inv_freq_and_mscale(
+    d_head: int,
+    base: float = 10000.0,
+    train_len: int = 1024,
+    yarn_scale: float = 1.0,
+    beta_fast: float = 32.0,
+    beta_slow: float = 1.0,
+    device: Optional[torch.device] = None,
+) -> tuple[torch.Tensor, float]:
+    """Standard RoPE inverse frequencies with optional training-free YaRN (Peng et al., ICLR 2024)."""
+    half = d_head // 2
+    inv_freq = 1.0 / (base ** (torch.arange(0, half, device=device, dtype=torch.float32) * 2.0 / float(d_head)))
+    if yarn_scale <= 1.0:
+        return inv_freq, 1.0
+    rotations = (float(train_len) * inv_freq) / (2.0 * math.pi)
+    ramp = ((rotations - beta_slow) / max(beta_fast - beta_slow, 1e-6)).clamp(0.0, 1.0)
+    inv_freq_yarn = (1.0 - ramp) * (inv_freq / float(yarn_scale)) + ramp * inv_freq
+    mscale = 0.1 * math.log(float(yarn_scale)) + 1.0
+    return inv_freq_yarn, mscale
+
+
+def _apply_rotary_pair(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    *,
+    offset: int,
+    base: float,
+    train_len: int,
+    yarn_scale: float,
+    beta_fast: float = 32.0,
+    beta_slow: float = 1.0,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Apply rotary position embeddings (and YaRN mscale if yarn_scale > 1) to q, k: [B, H, L, dh]."""
+    L = q.size(2)
+    dh = q.size(-1)
+    assert dh % 2 == 0, f"RoPE requires even d_head, got {dh}"
+    inv_freq, mscale = _rope_inv_freq_and_mscale(
+        dh,
+        base=base,
+        train_len=train_len,
+        yarn_scale=yarn_scale,
+        beta_fast=beta_fast,
+        beta_slow=beta_slow,
+        device=q.device,
+    )
+    pos = torch.arange(offset, offset + L, device=q.device, dtype=torch.float32)
+    freqs = torch.outer(pos, inv_freq)  # [L, dh/2]
+    emb = torch.cat([freqs, freqs], dim=-1)  # [L, dh]
+    cos = (emb.cos() * mscale).to(q.dtype).view(1, 1, L, dh)
+    sin = (emb.sin() * mscale).to(q.dtype).view(1, 1, L, dh)
+    half = dh // 2
+    q_rot = torch.cat([-q[..., half:], q[..., :half]], dim=-1)
+    k_rot = torch.cat([-k[..., half:], k[..., :half]], dim=-1)
+    return q * cos + q_rot * sin, k * cos + k_rot * sin
+
+
 class GatedAttnBlock(nn.Module):
-    """Softmax attention (full MHA KV cache), QK-norm, NoPE, optional output gate and Log-N query scaling."""
+    """Softmax attention (full MHA KV cache), QK-norm, NoPE or RoPE/YaRN, optional output gate and Log-N scaling."""
 
     def __init__(
         self,
@@ -248,6 +304,12 @@ class GatedAttnBlock(nn.Module):
         ffn_hidden: Optional[int] = None,
         use_logn_attn: bool = False,
         logn_ref_len: int = 256,
+        use_rope: bool = False,
+        rope_base: float = 10000.0,
+        rope_train_len: int = 1024,
+        yarn_scale: float = 1.0,
+        yarn_beta_fast: float = 32.0,
+        yarn_beta_slow: float = 1.0,
     ):
         super().__init__()
         self.n_heads = n_heads
@@ -255,6 +317,12 @@ class GatedAttnBlock(nn.Module):
         self.use_output_gate = use_output_gate
         self.use_logn_attn = use_logn_attn
         self.logn_ref_log = math.log(float(logn_ref_len) + 1.0)
+        self.use_rope = use_rope
+        self.rope_base = float(rope_base)
+        self.rope_train_len = int(rope_train_len)
+        self.yarn_scale = float(yarn_scale)
+        self.yarn_beta_fast = float(yarn_beta_fast)
+        self.yarn_beta_slow = float(yarn_beta_slow)
         self.norm1 = RMSNorm(d_model)
         self.qkv = nn.Linear(d_model, 3 * d_model, bias=False)
         self.q_norm = RMSNorm(self.d_head)
@@ -292,6 +360,17 @@ class GatedAttnBlock(nn.Module):
         B, L, D = x.shape
         h = self.norm1(x)
         q, k, v = self._qkv(h)
+        if self.use_rope:
+            q, k = _apply_rotary_pair(
+                q,
+                k,
+                offset=0,
+                base=self.rope_base,
+                train_len=self.rope_train_len,
+                yarn_scale=self.yarn_scale,
+                beta_fast=self.yarn_beta_fast,
+                beta_slow=self.yarn_beta_slow,
+            )
         if self.use_logn_attn:
             pos = torch.arange(1, L + 1, device=x.device, dtype=torch.float32).view(1, 1, L, 1)
             q = self._apply_logn(q, pos)
@@ -303,6 +382,18 @@ class GatedAttnBlock(nn.Module):
         B, _, D = x.shape  # x: [B, 1, D]
         h = self.norm1(x)
         q, k, v = self._qkv(h)
+        if self.use_rope:
+            pos_idx = 0 if kv_cache is None else int(kv_cache[0].size(2))
+            q, k = _apply_rotary_pair(
+                q,
+                k,
+                offset=pos_idx,
+                base=self.rope_base,
+                train_len=self.rope_train_len,
+                yarn_scale=self.yarn_scale,
+                beta_fast=self.yarn_beta_fast,
+                beta_slow=self.yarn_beta_slow,
+            )
         if kv_cache is not None:
             k = torch.cat([kv_cache[0].to(k.dtype), k], dim=2)
             v = torch.cat([kv_cache[1].to(v.dtype), v], dim=2)
@@ -479,7 +570,7 @@ def _tf_ffn_hidden_for_target(d: int, n_layers: int, n_heads: int, vocab: int, t
 
 
 class TransformerPP(_HybridLM):
-    """Llama-style Transformer++ (RMSNorm, SwiGLU, QK-norm, NoPE), param-matched FFN width."""
+    """Llama-style Transformer++ (RMSNorm, SwiGLU, QK-norm, NoPE or RoPE/YaRN), param-matched FFN width."""
 
     def __init__(self, cfg: ArchConfig):
         super().__init__(cfg)
@@ -488,6 +579,10 @@ class TransformerPP(_HybridLM):
         n_heads = int(cfg.extra.get("n_heads", 4))
         target = int(cfg.extra.get("tf_target_params", 0))
         hidden = int(cfg.extra.get("tf_ffn_hidden", 0))
+        use_rope = bool(cfg.extra.get("use_rope", False))
+        rope_base = float(cfg.extra.get("rope_base", 10000.0))
+        rope_train_len = int(cfg.extra.get("rope_train_len", 1024))
+        yarn_scale = float(cfg.extra.get("yarn_scale", 1.0))
         if hidden <= 0:
             hidden = (
                 _tf_ffn_hidden_for_target(d, n_layers, n_heads, cfg.vocab_size, target)
@@ -495,7 +590,32 @@ class TransformerPP(_HybridLM):
                 else ((int(d * 8 / 3) + 7) // 8) * 8
             )
         self.ffn_hidden = hidden
-        self.name = str(cfg.extra.get("name", "Transformer++ (NoPE)"))
-        self.paradigm = "Llama-style Transformer++ (NoPE + QK-norm), param-matched"
-        blocks = [GatedAttnBlock(d, n_heads, use_output_gate=False, ffn_hidden=hidden) for _ in range(n_layers)]
+        self.use_rope = use_rope
+        self.rope_train_len = rope_train_len
+        default_name = "Transformer++ (RoPE)" if use_rope else "Transformer++ (NoPE)"
+        self.name = str(cfg.extra.get("name", default_name))
+        self.paradigm = (
+            "Llama-style Transformer++ (RoPE/YaRN + QK-norm), param-matched"
+            if use_rope
+            else "Llama-style Transformer++ (NoPE + QK-norm), param-matched"
+        )
+        blocks = [
+            GatedAttnBlock(
+                d,
+                n_heads,
+                use_output_gate=False,
+                ffn_hidden=hidden,
+                use_rope=use_rope,
+                rope_base=rope_base,
+                rope_train_len=rope_train_len,
+                yarn_scale=yarn_scale,
+            )
+            for _ in range(n_layers)
+        ]
         self._init_shell(cfg, blocks, ["attn"] * n_layers)
+
+    def set_yarn_scale(self, scale: float) -> None:
+        """Set training-free YaRN length scaling factor `s = L / L_train` (>= 1.0) on all RoPE blocks."""
+        s = max(1.0, float(scale))
+        for blk in self.blocks:
+            blk.yarn_scale = s
