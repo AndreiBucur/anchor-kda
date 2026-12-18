@@ -231,11 +231,12 @@ class NEXUS7KDABlock(nn.Module):
         if self.gate_kind == "static":
             return self.static_gate.tanh().expand(*h.shape[:-1], self.n_heads)
         z = self.gates_proj_v0(h)
-        # clamp_min takes the right derivative at zero, so a zero gate can open.
+        # Explicit right derivative at zero (u >= 0) so a zero-initialized gate can open on all PyTorch versions.
         if self.gate_kind == "half_tanh":
-            return torch.tanh(z).clamp_min(0.)
+            u = torch.tanh(z)
+            return torch.where(u >= 0.0, u, torch.zeros_like(u))
         if self.gate_kind == "rectified":
-            return z.clamp_min(0.)
+            return torch.where(z >= 0.0, z, torch.zeros_like(z))
         return torch.sigmoid(z) if self.gate_kind in {"positive", "convex"} else torch.tanh(z)
 
     def init_state(
