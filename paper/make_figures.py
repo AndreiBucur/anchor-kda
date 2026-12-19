@@ -1,15 +1,16 @@
 """Generate Publication-Quality Figures (`300 DPI PNG` + Vector `SVG`) from Raw Experimental JSON Logs.
 
-Produces 5 figures in `paper/figures/`:
+Produces 6 figures in `paper/figures/`:
   - `fig1_scaling_law.{png,svg}`         : 20M -> 68M -> 164M three-scale training study (both 68M seeds shown)
   - `fig2_68m_showdown_pareto.{png,svg}` : 68M @ 1.0B peer showdown (log2 horizon axis, both s42/s137 curves, state MiB)
   - `fig3_ablation_and_adamw.{png,svg}`  : 68M stepwise/bundled ablation, LR check, and Plain-AdamW comparison
   - `fig4_mechanisms.{png,svg}`          : Descriptive activation traces + signed v0 geometry on intact checkpoints
   - `fig5_tier_a_causal.{png,svg}`       : Tier A identical-target 1K->16K, A3 inference-time Log-N replacement, A2 causal
                                            intervention matrix, A4 FP32 attention N_eff, and A6 full 5,153-item LAMBADA
+  - `fig6_mechanism_and_rope.{png,svg}`  : 6-arm (18-checkpoint) Layer-0 effective rank vs. 1K loss (incl. RWKV-7 convex)
+                                           + 0%-overlap 1K->16K single-doc comparison vs. Transformer++ (RoPE + YaRN)
 
-Every plotted point is loaded directly from `rung2_gpu/*.json`, `paper/mechanism_analysis.json`,
-and `paper/tier_a_results.json`.
+Every plotted point is loaded directly from `rung2_gpu/*.json` and `paper/*.json`.
 """
 
 from __future__ import annotations
@@ -665,6 +666,123 @@ def make_fig5_tier_a_causal(tier_a: dict) -> None:
     _save(fig, "fig5_tier_a_causal")
 
 
+def make_fig6_mechanism_and_rope(
+    optb: dict, v0_mech: dict, cvx: dict, clean_16k: dict, rope_tf: dict
+) -> None:
+    """Figure 6: 18-Checkpoint v0 Effective-Rank Mechanism Law & 0%-Overlap 16K vs. RoPE+YaRN Transformer++."""
+    fig, axes = plt.subplots(1, 2, figsize=(13.2, 4.7))
+
+    # Panel A: 6 matched-init arms (18 checkpoints, 3 seeds) — Layer-0 Eff Rank vs hold200 1K bpb
+    ax = axes[0]
+    seeds = ("42", "137", "2026")
+    optb_key = {
+        "baseline": "base",
+        "detached": "detached",
+        "static": "static",
+        "half_tanh": "half_tanh",
+        "signed": "signed",
+    }
+    arm_specs = [
+        ("baseline", "Baseline KDA", C_GRAY, "o", (-10, -28)),
+        ("detached", "Detached (stopgrad)", C_TF, "X", (12, 4)),
+        ("static", "Static signed", C_KIMI, "s", (12, 16)),
+        ("convex", "RWKV-7 Convex [0,1]\n(aniso=0.398, corr=+0.068)", C_QWEN, "D", (-145, -22)),
+        ("half_tanh", "Non-neg half_tanh", C_PURP, "^", (12, 8)),
+        ("signed", "Signed tanh\n(aniso=0.264, corr=-0.155)", C_NEXUS, "*", (-140, -10)),
+    ]
+
+    xs_mean, ys_mean = [], []
+    for key, lbl, col, mk, (dx, dy) in arm_specs:
+        if key == "convex":
+            seed_x = [cvx["seeds"][sd]["v0_mechanism"]["v0_eff_rank"] for sd in seeds]
+            seed_y = [cvx["seeds"][sd]["hold200"]["full_mean"] for sd in seeds]
+        else:
+            seed_x = [v0_mech["arms"][key]["seeds"][sd]["v0_eff_rank"] for sd in seeds]
+            seed_y = [optb["main_200m_3seed"][key]["seeds"][sd]["mean"] for sd in seeds]
+
+        ax.scatter(seed_x, seed_y, color=col, marker=mk, s=26, alpha=0.38, zorder=3)
+        mx, my = float(np.mean(seed_x)), float(np.mean(seed_y))
+        xs_mean.append(mx)
+        ys_mean.append(my)
+        ms = 140 if mk == "*" else 85
+        ax.scatter([mx], [my], color=col, marker=mk, s=ms, edgecolors="white", linewidths=0.9, zorder=5)
+        ax.annotate(
+            f"{lbl}\n({mx:.1f}, {my:.5f})",
+            xy=(mx, my),
+            xytext=(dx, dy),
+            textcoords="offset points",
+            fontsize=7.3,
+            fontweight="bold" if key in ("signed", "convex") else "normal",
+            color=col,
+            arrowprops=dict(arrowstyle="-", color=col, alpha=0.45, lw=0.8),
+        )
+
+    # Linear fit across all 6 arm means
+    coef = np.polyfit(xs_mean, ys_mean, 1)
+    r_val = float(np.corrcoef(xs_mean, ys_mean)[0, 1])
+    x_line = np.linspace(25.0, 34.4, 50)
+    ax.plot(x_line, np.polyval(coef, x_line), "--", color="#475569", lw=1.2, alpha=0.7, zorder=2,
+            label=f"6-arm linear trend (r = {r_val:.3f})")
+    ax.set_xlim(24.5, 35.0)
+    ax.set_ylim(0.9935, 1.0155)
+    ax.set_xlabel("Layer-0 Centered Roy–Vetterli Effective Rank ↑")
+    ax.set_ylabel("Matched-Init 200M hold200 1K bpb ↓")
+    ax.set_title("A. 18-Checkpoint Mechanism Law (6 Arms × 3 Seeds)")
+    ax.legend(loc="lower left", fontsize=7.6)
+
+    # Panel B: 0%-Overlap Pure Single-Document 1K -> 16K Code vs. Transformer++ (RoPE + YaRN)
+    ax = axes[1]
+    lens_str = ["1024", "4096", "8192", "16384"]
+    x_pos = np.array([0, 2, 3, 4], dtype=float)  # log2(L / 1024)
+    c68_k = clean_16k["models"]["kimi_68m_s137"]
+    c68_a = clean_16k["models"]["anchor_68m_s137"]
+
+    y_kimi_nat = [c68_k["native"]["code"]["by_len"][L]["mean_bpb"] for L in lens_str]
+    y_kimi_fix = [c68_k["ssmax_1.0"]["code"]["by_len"][L]["mean_bpb"] for L in lens_str]
+    y_anc_nat = [c68_a["native"]["code"]["by_len"][L]["mean_bpb"] for L in lens_str]
+    y_anc_fix = [c68_a["ssmax_1.0"]["code"]["by_len"][L]["mean_bpb"] for L in lens_str]
+    y_yarn = [rope_tf["clean_single_doc_16k"]["yarn_auto"]["code"]["by_len"][L]["mean_bpb"] for L in lens_str]
+    y_rope_nat = [rope_tf["clean_single_doc_16k"]["native_rope"]["code"]["by_len"][L]["mean_bpb"] for L in lens_str]
+
+    ax.plot(x_pos, y_kimi_nat, "o--", color=C_KIMI, lw=1.7, ms=5.0, alpha=0.8, label="Kimi-KDA (Native NoPE, 48.6 MiB)")
+    ax.plot(x_pos, y_yarn, "^-", color=C_TF, lw=2.3, ms=6.2, label="Transformer++ RoPE+YaRN (576 MiB, 11.8×)")
+    ax.plot(x_pos, y_kimi_fix, "o-", color=C_KIMI2, lw=2.0, ms=5.4, label="Kimi-KDA (Fixed Log-N, 48.6 MiB)")
+    ax.plot(x_pos, y_anc_nat, "s--", color=C_NEXUS2, lw=1.8, ms=5.0, label="AnchorKDA (Learned Log-N, 48.6 MiB)")
+    ax.plot(x_pos, y_anc_fix, "s-", color=C_NEXUS, lw=2.6, ms=6.2, label="AnchorKDA (Fixed Log-N, 48.6 MiB)")
+
+    # Endpoint labels at 16K
+    ax.text(4.07, y_kimi_nat[-1], f"{y_kimi_nat[-1]:.4f}", va="center", fontsize=7.2, color=C_KIMI)
+    ax.text(4.07, y_yarn[-1] + 0.004, f"{y_yarn[-1]:.4f}", va="center", fontsize=7.4, fontweight="bold", color=C_TF)
+    ax.text(4.07, y_kimi_fix[-1] - 0.004, f"{y_kimi_fix[-1]:.4f}", va="center", fontsize=7.2, color=C_KIMI)
+    ax.text(4.07, y_anc_nat[-1], f"{y_anc_nat[-1]:.4f}", va="center", fontsize=7.2, color=C_NEXUS2)
+    ax.text(4.07, y_anc_fix[-1], f"{y_anc_fix[-1]:.4f}", va="center", fontsize=7.6, fontweight="bold", color=C_NEXUS)
+
+    ax.plot(x_pos[:2], y_rope_nat[:2], "^:", color=C_TF, lw=1.4, ms=4.5, alpha=0.65)
+    # Callout noting Native RoPE divergence off-scale
+    ax.annotate(
+        f"Native RoPE (no YaRN)\n4K={y_rope_nat[1]:.3f}, 8K={y_rope_nat[2]:.2f}, 16K={y_rope_nat[3]:.2f} ↑",
+        xy=(2.0, y_rope_nat[1]),
+        xytext=(0.1, 0.650),
+        fontsize=7.1,
+        color=C_TF,
+        bbox=dict(boxstyle="round,pad=0.25", fc="#fef2f2", ec=C_TF, lw=0.7),
+        arrowprops=dict(arrowstyle="->", color=C_TF, lw=0.9),
+    )
+
+    ax.set_xticks(x_pos)
+    ax.set_xticklabels(["1K", "4K", "8K", "16K"])
+    ax.set_xlim(-0.2, 4.65)
+    ax.set_ylim(0.525, 0.805)
+    ax.set_xlabel("Single-Document Context Length (log2 scale; 0% overlap, 0 EOT)")
+    ax.set_ylabel("Exact-Byte Python Code bpb ↓")
+    ax.set_title("B. 68M (1.0B) Leak-Free Single-Doc 16K vs. RoPE+YaRN")
+    ax.legend(loc="upper left", fontsize=6.9)
+
+    fig.suptitle("Matched-Init Mechanism Across 6 Gate Designs & 0%-Overlap 16K Scaling vs. Transformer++ (RoPE+YaRN)", y=1.02, fontsize=10.8, fontweight="bold")
+    fig.tight_layout()
+    _save(fig, "fig6_mechanism_and_rope")
+
+
 def main() -> None:
     s2 = json.loads((REPO_ROOT / "rung2_gpu" / "stage2_ablation_results.json").read_text())
     s2_nohh = json.loads((REPO_ROOT / "rung2_gpu" / "stage2_nohh_results.json").read_text())
@@ -673,13 +791,19 @@ def main() -> None:
     s5 = json.loads((REPO_ROOT / "rung2_gpu" / "stage5_qwen_anchor_results.json").read_text())
     mech = json.loads((REPO_ROOT / "paper" / "mechanism_analysis.json").read_text())
     tier_a = json.loads((REPO_ROOT / "paper" / "tier_a_results.json").read_text())
+    optb = json.loads((REPO_ROOT / "paper" / "option_b_results.json").read_text())
+    v0_mech = json.loads((REPO_ROOT / "paper" / "v0_mechanism_200m.json").read_text())
+    cvx = json.loads((REPO_ROOT / "paper" / "convex_200m.json").read_text())
+    clean_16k = json.loads((REPO_ROOT / "paper" / "clean_single_doc_68m_164m.json").read_text())
+    rope_tf = json.loads((REPO_ROOT / "paper" / "rope_tf_1b.json").read_text())
 
     make_fig1_scaling_law(s3, s4)
     make_fig2_68m_showdown(s3, s5)
     make_fig3_ablation_and_adamw(s2, s2_nohh, s4)
     make_fig4_mechanisms(mech, tier_a)
     make_fig5_tier_a_causal(tier_a)
-    print("[fig] All 5 publication figures generated cleanly!", flush=True)
+    make_fig6_mechanism_and_rope(optb, v0_mech, cvx, clean_16k, rope_tf)
+    print("[fig] All 6 publication figures generated cleanly!", flush=True)
 
 
 if __name__ == "__main__":

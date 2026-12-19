@@ -53,6 +53,8 @@ def main(argv: list[str] | None = None) -> None:
     swla = _load("paper/swla_niah.json")
     fac2x2 = _load("paper/factorial_2x2_200m.json")
     v0mech = _load("paper/v0_mechanism_200m.json")
+    cvx200 = _load("paper/convex_200m.json")
+    ropetf = _load("paper/rope_tf_1b.json")
 
     docs = {
         "tex": (REPO / "paper/anchor_kda.tex").read_text(encoding="utf-8"),
@@ -265,6 +267,49 @@ def main(argv: list[str] | None = None) -> None:
         checks.append((f"v0mech {arm} cross", f"{dm['cross_term']:+.4f}", "tex"))
         checks.append((f"v0mech {arm} energy", f"{dm['energy_ratio']:.3f}", "tex"))
         checks.append((f"v0mech {arm} corr", f"{dm['gate_rawcos_corr']:+.4f}", "tex"))
+
+    # 3k. Three-seed RWKV-7 convex [0,1] interpolation control at 200M tokens
+    for sd in ("42", "137", "2026"):
+        s = cvx200["seeds"][sd]
+        checks.append((f"cvx200 s{sd} hold200", f"{s['hold200']['full_mean']:.5f}", "tex"))
+        checks.append((f"cvx200 s{sd} sha12", s["weights_sha256"][:12], "tex"))
+    cm = cvx200["three_seed_mean"]
+    checks.append(("cvx200 mean hold200", f"{cm['full_mean']:.5f}", "tex"))
+    checks.append(("cvx200 delta vs base", f"{cm['full_delta_vs_base']:+.5f}", "tex"))
+    checks.append(("cvx200 share%", f"{cm['full_share_of_signed_pct']:.1f}", "tex"))
+    checks.append(("cvx200 signed minus cvx", f"{cm['full_signed_minus_convex']:+.5f}", "tex"))
+    cmv = cm["v0_mechanism"]
+    cmd = cmv["deeper_mean"]
+    checks.append(("cvx200 v0 rms", f"{cmv['v0_rms']:.4f}", "tex"))
+    checks.append(("cvx200 v0 eff_rank", f"{cmv['v0_eff_rank']:.2f}", "tex"))
+    checks.append(("cvx200 v0 tok_cos", f"{cmv['v0_token_cos']:.4f}", "tex"))
+    checks.append(("cvx200 raw_cos", f"{cmd['raw_v0_cos']:+.4f}", "tex"))
+    checks.append(("cvx200 mix_cos", f"{cmd['mixed_v0_cos']:+.4f}", "tex"))
+    checks.append(("cvx200 cross", f"{cmd['cross_term']:+.4f}", "tex"))
+    checks.append(("cvx200 energy", f"{cmd['energy_ratio']:.3f}", "tex"))
+    checks.append(("cvx200 corr", f"{cmd['gate_rawcos_corr']:+.4f}", "tex"))
+
+    # 3l. Param-matched 68M 1.0B-token Transformer++ (RoPE + YaRN) baseline
+    checks.append(("ropetf ckpt sha12", ropetf["meta"]["ckpt_sha256"][:12], "tex"))
+    for mode_key in ("gold_eval_native_rope", "gold_eval_yarn"):
+        ge_r = ropetf[mode_key]
+        for L in ("1024", "8192", "16384"):
+            checks.append((f"ropetf {mode_key} code@{L}", f"{ge_r['code_bpb'][L]['val_bpb']:.4f}", "tex"))
+        checks.append((f"ropetf {mode_key} eng@8192", f"{ge_r['eng_bpb']['8192']['val_bpb']:.4f}", "tex"))
+    for dom in ("code", "eng"):
+        cy = ropetf["clean_single_doc_16k"]["yarn_auto"][dom]
+        for L in ("1024", "4096", "8192", "16384"):
+            checks.append((f"ropetf clean16k yarn {dom}@{L}", f"{cy['by_len'][L]['mean_bpb']:.4f}", "tex"))
+        checks.append((f"ropetf clean16k yarn {dom} fgn", f"{cy['foreign_16k_bpb']:.4f}", "tex"))
+        checks.append((f"ropetf clean16k yarn {dom} gain", f"{cy['real_prefix_gain_bpb']:+.4f}", "tex"))
+    rzs = ropetf["zeroshot"]
+    checks.append(("ropetf wt103 ppl", f"{rzs['wikitext103']['ppl']:.2f}", "tex"))
+    checks.append(("ropetf wt103 bpb", f"{rzs['wikitext103']['exact_bpb']:.4f}", "tex"))
+    checks.append(("ropetf lambada acc", f"{rzs['lambada_full']['exact_acc'] * 100:.2f}", "tex"))
+    checks.append(("ropetf piqa", f"{rzs['piqa']['acc_norm'] * 100:.2f}", "tex"))
+    checks.append(("ropetf hs2k", f"{rzs['hellaswag_std']['acc_norm'] * 100:.2f}", "tex"))
+    checks.append(("ropetf arc_e", f"{rzs['arc_easy']['acc_norm'] * 100:.2f}", "tex"))
+    checks.append(("ropetf winog", f"{rzs['winogrande']['acc'] * 100:.2f}", "tex"))
 
     # 4. Verify intact checkpoint SHA-256 hashes on disk & printed prefixes in tex
     expected_ckpts = {

@@ -303,17 +303,34 @@ def test_evaluate_single_model_zeroshot_helper():
 
 
 def test_committed_phase1_phase2_json_verifiers():
+    from paper.convex_200m import verify as verify_cvx
     from paper.factorial_2x2_200m import verify as verify_fac
+    from paper.rope_tf_1b import verify as verify_rope
     from paper.v0_mechanism_200m import verify as verify_v0
 
     v0 = verify_v0()
     fac = verify_fac()
+    cvx = verify_cvx()
+    rope = verify_rope()
     # Monotonic effective rank ordering across all 3 seeds: baseline < detached < static < signed
     for sd in ("42", "137", "2026"):
         assert v0["arms"]["baseline"]["seeds"][sd]["v0_eff_rank"] < v0["arms"]["signed"]["seeds"][sd]["v0_eff_rank"]
         assert v0["arms"]["signed"]["seeds"][sd]["deeper_mean"]["gate_rawcos_corr"] < 0.0
+        # Signed beats RWKV-7 convex on 3/3 seeds (full & target-clean) and convex learns positive corr(g, cos)
+        assert cvx["seeds"][sd]["contrasts"]["full"]["signed_minus_convex"]["ci95_hi"] < 0.0
+        assert cvx["seeds"][sd]["contrasts"]["target_clean"]["signed_minus_convex"]["ci95_hi"] < 0.0
+        assert cvx["seeds"][sd]["v0_mechanism"]["deeper_mean"]["gate_rawcos_corr"] > 0.0
     # Clean 2x2 factorial: signed + fixed Log-N beats base + fixed Log-N on both domains
     assert fac["clean_single_doc_16k_contrasts"]["code"]["signed_fixed_minus_base_fixed_16k"]["ci95"][1] < 0.0
     assert fac["clean_single_doc_16k_contrasts"]["eng"]["signed_fixed_minus_base_fixed_16k"]["ci95"][1] < 0.0
+    # RoPE+YaRN rescues native RoPE divergence at 16K on both domains
+    assert (
+        rope["clean_single_doc_16k"]["yarn_auto"]["code"]["by_len"]["16384"]["mean_bpb"]
+        < rope["clean_single_doc_16k"]["native_rope"]["code"]["by_len"]["16384"]["mean_bpb"]
+    )
+    assert (
+        rope["clean_single_doc_16k"]["yarn_auto"]["eng"]["by_len"]["16384"]["mean_bpb"]
+        < rope["clean_single_doc_16k"]["native_rope"]["eng"]["by_len"]["16384"]["mean_bpb"]
+    )
 
 

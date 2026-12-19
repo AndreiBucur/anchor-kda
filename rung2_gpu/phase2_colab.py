@@ -598,6 +598,8 @@ def run_rope_transformer_1b(
     if not dry:
         model.eval()
         amp_dtype = torch.bfloat16
+        val_code_arr = np.memmap(val_code_bin, dtype=np.uint16, mode="r")
+        val_eng_arr = np.memmap(val_eng_bin, dtype=np.uint16, mode="r")
 
         # 1. Stage 3 gold_eval under Native RoPE (yarn_scale=1.0)
         p_native = out_dir / "eval_gold_native_rope.json"
@@ -608,22 +610,23 @@ def run_rope_transformer_1b(
             print("[rope_tf] Running Stage 3 gold_eval (Native RoPE)...", flush=True)
             ge_nat = run_gold_eval(
                 model,
-                val_code_path=str(val_code_bin),
-                val_eng_path=str(val_eng_bin),
                 vocab_size=vocab,
-                bytes_per_tok_code=2.210393,
-                bytes_per_tok_eng=4.616183,
                 device=device,
                 amp_dtype=amp_dtype,
-                eval_target_tokens=262_144,
+                val_code=val_code_arr,
+                val_eng=val_eng_arr,
+                bpt_code=2.210393,
+                bpt_eng=4.616183,
                 code_lens=(1024, 4096, 8192, 16384),
                 eng_lens=(1024, 4096, 8192),
                 niah_lens=(1024, 4096, 8192, 16384),
+                state_lens=(1024, 4096, 8192, 16384),
+                target_tokens=262_144,
                 niah_cases=90,
                 swap_cases=64,
                 run_s3_probe=False,
-                run_inf_scaling=True,
-                run_public_bench=False,
+                public_bench_n=0,
+                return_per_seq=True,
             )
             _atomic_write_json(p_native, ge_nat)
             result["gold_eval_native_rope"] = ge_nat
@@ -642,22 +645,23 @@ def run_rope_transformer_1b(
                 model.set_yarn_scale(max(1.0, L / 1024.0))
                 ge = run_gold_eval(
                     model,
-                    val_code_path=str(val_code_bin),
-                    val_eng_path=str(val_eng_bin),
                     vocab_size=vocab,
-                    bytes_per_tok_code=2.210393,
-                    bytes_per_tok_eng=4.616183,
                     device=device,
                     amp_dtype=amp_dtype,
-                    eval_target_tokens=262_144,
+                    val_code=val_code_arr,
+                    val_eng=val_eng_arr if L <= 8192 else None,
+                    bpt_code=2.210393,
+                    bpt_eng=4.616183,
                     code_lens=(L,),
                     eng_lens=(L,) if L <= 8192 else (),
                     niah_lens=(L,),
+                    state_lens=(),
+                    target_tokens=262_144,
                     niah_cases=90,
                     swap_cases=0,
                     run_s3_probe=False,
-                    run_inf_scaling=False,
-                    run_public_bench=False,
+                    public_bench_n=0,
+                    return_per_seq=True,
                 )
                 yarn_code[str(L)] = ge["code_bpb"][str(L)]
                 if str(L) in ge.get("eng_bpb", {}):

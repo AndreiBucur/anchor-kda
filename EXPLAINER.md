@@ -31,12 +31,13 @@ On top of local 3:1 **Kimi-KDA** (and **Qwen-GDN**), we tested two main addition
 
 ## 3. What Happened Across Sizes & Architectures
 
-We trained matched models at **20M** (300M tokens), **68M** (1B tokens, two seeds + Qwen-GDN transfer + Transformer++ NoPE), and **164M** (1.5B tokens), plus a plain-AdamW check.
+We trained matched models at **20M** (300M tokens), **68M** (1B tokens, two seeds + Qwen-GDN transfer + both Transformer++ NoPE and a strong **Transformer++ RoPE+YaRN** baseline), and **164M** (1.5B tokens), plus a plain-AdamW check.
 
 ![Three-Scale Training Study](paper/figures/fig1_scaling_law.png)
 *Lower `bpb` (bits per byte) = better language modeling; higher LAMBADA % = better final-word prediction.*
 
 - **Consistent language-modeling gains:** AnchorKDA beat our local Kimi-KDA baseline across all 28 Muon comparisons (20M–164M), all 7 plain-AdamW horizons, and transferred cleanly to local Qwen-GDN (`-0.1215 bpb` at 16K code) with `<0.07%` extra parameters and `<1%` training speed difference.
+- **Beats a param-matched 68M RoPE+YaRN Transformer++ at 11.8× smaller KV cache ([`paper/rope_tf_1b.json`](paper/rope_tf_1b.json)):** On the exact same 1.0B-token corpus, 68M AnchorKDA beats a strong RoPE+YaRN Transformer++ (`576.0 MiB` vs `48.6 MiB` 16K state) across every benchmark: **`-15.0%`** WikiText-103 perplexity (`60.28` vs `70.93`), **`+2.31 pp`** full LAMBADA (`17.76%` vs `15.45%`; `737` vs `1,444` PPL), higher PIQA/HellaSwag/ARC-E, and **`-0.0756 bpb`** (`0.5667` vs `0.6423`) on strictly leak-free 16K single-document Python Code (**`-0.0568 bpb`** on English).
 - **Full LAMBADA-OpenAI (all 5,153 official test items):** Exact final-word accuracy rose by **+2.89 percentage points** at 68M (`14.87% → 17.76%`, cutting word perplexity nearly in half from `1,388 → 737`) and **+3.01 pp** at 164M (`19.12% → 22.12%`, PPL `545 → 302`).
 
 ---
@@ -59,19 +60,22 @@ We evaluated frozen checkpoints on the **exact same final 512 tokens** as contex
 
 ### Surprise #2: Why the `v0` shortcut actually works (3-seed matched-init proof)
 
-To isolate `v0` completely (turning Log-N and `beta in (0,2)` **off**), we trained 5 matched 68M variants across **3 random seeds** for 200M tokens starting from **cryptographically identical initial weights and identical training batches**:
+To isolate `v0` completely (turning Log-N and `beta in (0,2)` **off**), we trained 6 matched 68M variants across **3 random seeds** (18 checkpoints) for 200M tokens starting from **cryptographically identical initial weights and identical training batches**:
 
 | Variant (68M, 200M tokens, 3-seed mean) | 1K Loss (`bpb` ↓) | Share of Gain | Plain-English Lesson |
 |---|---:|---:|---|
 | Baseline KDA (no `v0`) | `1.01156` | `0%` | Reference |
 | **Detached (`stopgrad` on `v0`)** | `1.01281` | **`-8.0%`** | Same forward shortcut, only blocks backward gradient to Layer 0 → **wipes out 100% of the gain (3/3 seeds)** |
 | Static signed scalar (`tanh(b)`) | `1.00200` | `61.8%` | One constant per head already captures ~62% of the win |
+| **RWKV-7 Convex `[0,1]` lerp (`C01–C03`)** | `1.00095` | `68.6%` | Convex interpolation loses to signed `tanh` on **3/3 seeds** (`-0.00486 bpb`) & fails to reduce Layer-0 anisotropy (`0.3983`) |
 | Positive-only (`max(0, tanh)`) | `1.00005` | `74.4%` | Loses to signed `tanh` on 3/3 seeds (ReLU also loses at 40M) |
 | **Signed dynamic (`tanh`)** | **`0.99609`** | **`100%`** | **-1.53% loss (3/3 seeds); learns 59–71% negative gates** |
 
+![18-Checkpoint Mechanism Law and RoPE+YaRN Single-Doc 16K](paper/figures/fig6_mechanism_and_rope.png)
+
 Two real scientific takeaways jump out of this table:
-1. **Negative gates matter in KDA—opposite of standard Transformers.** In standard softmax Transformers (SATFormer, TMLR 2026), positive-only ReLU gates beat signed `tanh`. In KDA linear-attention layers, **negative gates account for 25.6% of the total gain**, beating both `max(0, tanh)` and ReLU.
-2. **Gradient *direction* drives the gain—by de-anisotropizing Layer-0 values while deeper layers cancel redundancy.** Blocking only the backward gradient through `v0` destroys the entire benefit on all 3 seeds, and 5M-token switches confirm gradient *direction* (not norm) drives it. Auditing all 15 200M checkpoints ([`paper/v0_mechanism_200m.json`](paper/v0_mechanism_200m.json)) reveals *how*: the direct gradient raises Layer-0's Roy–Vetterli effective rank by **`+30.3%`** (`25.71 → 33.49`, strictly monotonic with Table 10 loss on `3/3` seeds) and cuts token-to-token cosine anisotropy by **`-33.2%`** (`0.3958 → 0.2642`), while deeper KDA layers dynamically gate `v0` against redundant directions (`corr(g_t, cos(v_raw, v0)) = -0.155`, cross-term `-0.152`).
+1. **Negative gates matter in KDA—opposite of standard Transformers and stronger than RWKV-7's `[0,1]` lerp.** In standard softmax Transformers (SATFormer, TMLR 2026), positive-only ReLU gates beat signed `tanh`. In KDA linear-attention layers, signed `tanh` beats RWKV-7 convex `[0,1]` interpolation (`-0.00486 bpb`, `3/3` seeds), `max(0, tanh)` (`25.6%` of the gain comes from negative gates), and ReLU.
+2. **Gradient *direction* drives the gain—by de-anisotropizing Layer-0 values while deeper layers cancel redundancy.** Blocking only the backward gradient through `v0` destroys the entire benefit on all 3 seeds, and 5M-token switches confirm gradient *direction* (not norm) drives it. Auditing all 18 200M checkpoints ([`paper/v0_mechanism_200m.json`](paper/v0_mechanism_200m.json), [`paper/convex_200m.json`](paper/convex_200m.json)) reveals *how*: Layer-0 Roy–Vetterli effective rank tracks loss almost linearly across all 6 gate designs (**`r = -0.964`**; `+30.3%`, `25.71 → 33.49`), while signed `tanh` cuts token anisotropy by **`-33.2%`** (`0.3958 → 0.2642`) and deeper KDA layers dynamically subtract redundant directions (`corr(g_t, cos(v_raw, v0)) = -0.155`). By contrast, RWKV-7 convex `[0,1]` lerp leaves anisotropy unchanged (`0.3983`) and learns *positive* redundancy correlation (`+0.068` on `3/3` seeds).
 
 ---
 
@@ -91,7 +95,7 @@ We noticed RMSNorm is just a fixed weight vector times **one scalar** per past t
 - **Exact long-range needle copying (NIAH) & SWLA ([`paper/swla_niah.json`](paper/swla_niah.json)):** Without long-context mid-training, unmodified base checkpoints collapse to `0%` at 8K–16K. Training-free SWLA+Log-N (Liu et al., `arXiv:2610.10114`) rescues NoPE-trained Kimi-KDA from `0.0%` to `5.6%` (68M) and `14.4%` (164M, matching 1K), whereas learned affine Log-N in AnchorKDA can disrupt fixed replacement at 164M (`1K: 14.4% → 1.1%`).
 - **Cross-repo Python overlap:** Because we split by `repo_name` without cross-repo deduplication, `32.0%` of `hold200` Python scored-target windows (`0.8%` English) share a 129-token match with the 1.01B training archive. Dropping all overlapping windows preserves every Table 10 ranking and slightly enlarges the signed-vs-baseline gain (`-1.53% → -1.55%`, [`paper/overlap_audit.json`](paper/overlap_audit.json)), and our dedicated `0%`-overlap single-document 16K pool confirms all 16K conclusions cleanly.
 - **Distraction / distant-recall probes:** Flipped sign across seeds in the 200M study, so we make no claim of distraction resistance.
-- **Open scope:** Scaling past 164M (1.5B tokens), multi-seed 164M and multi-seed 2×2 runs, RWKV-7 convex `[0,1]` lerp training runs (implemented and tested), and 1B-token RoPE/YaRN Transformer baselines remain open.
+- **Open scope:** Scaling past 164M (1.5B tokens), multi-seed 164M, and multi-seed 2×2 replication remain open.
 
 ---
 
