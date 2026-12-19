@@ -320,7 +320,11 @@ def test_committed_phase1_phase2_json_verifiers():
         assert cvx["seeds"][sd]["contrasts"]["full"]["signed_minus_convex"]["ci95_hi"] < 0.0
         assert cvx["seeds"][sd]["contrasts"]["target_clean"]["signed_minus_convex"]["ci95_hi"] < 0.0
         assert cvx["seeds"][sd]["v0_mechanism"]["deeper_mean"]["gate_rawcos_corr"] > 0.0
-    # Clean 2x2 factorial: signed + fixed Log-N beats base + fixed Log-N on both domains
+    # Three-seed clean 2x2 factorial: signed + fixed Log-N beats base + fixed Log-N on all 3 seeds & both domains
+    assert fac["meta"]["seeds"] == ["42", "137", "2026"]
+    for sd in ("42", "137", "2026"):
+        assert fac["seeds"][sd]["clean_single_doc_16k_contrasts"]["code"]["signed_fixed_minus_base_fixed_16k"]["mean_diff"] < 0.0
+        assert fac["seeds"][sd]["clean_single_doc_16k_contrasts"]["eng"]["signed_fixed_minus_base_fixed_16k"]["mean_diff"] < 0.0
     assert fac["clean_single_doc_16k_contrasts"]["code"]["signed_fixed_minus_base_fixed_16k"]["ci95"][1] < 0.0
     assert fac["clean_single_doc_16k_contrasts"]["eng"]["signed_fixed_minus_base_fixed_16k"]["ci95"][1] < 0.0
     # RoPE+YaRN rescues native RoPE divergence at 16K on both domains

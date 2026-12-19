@@ -239,9 +239,9 @@ def main(argv: list[str] | None = None) -> None:
                 checks.append((f"swla {mkey} {cond} {L} acc", f"{cell['exact_acc'] * 100:.1f}", "tex"))
                 checks.append((f"swla {mkey} {cond} {L} nll", f"{cell['target_nll']:.2f}", "tex"))
 
-    # 3i. Clean 2x2 matched-init factorial (B01, B13, B02, B16 at 200M, seed 42)
-    checks.append(("fac2x2 B13 sha12", fac2x2["meta"]["weights_sha256"]["B13"][:12], "tex"))
-    checks.append(("fac2x2 B16 sha12", fac2x2["meta"]["weights_sha256"]["B16"][:12], "tex"))
+    # 3i. Three-seed clean 2x2 matched-init factorial (12 checkpoints: B01-B06, B13-B18 at 200M)
+    for tag in ("B13", "B14", "B15", "B16", "B17", "B18"):
+        checks.append((f"fac2x2 {tag} sha12", fac2x2["meta"]["weights_sha256"][tag][:12], "tex"))
     for arm in ("base", "logn", "signed", "signed_logn"):
         h = fac2x2["hold200"][arm]
         checks.append((f"fac2x2 {arm} hold full", f"{h['full_mean']:.5f}", "tex"))
