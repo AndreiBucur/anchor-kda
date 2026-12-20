@@ -22,11 +22,12 @@ Two non-saturated long-context coding tasks across 4K, 8K, 16K (depths 0.1, 0.5,
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import math
 import random
-import re
+import warnings
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -108,51 +109,111 @@ def _extract_clean_val_docs(
     return clean
 
 
+def _split_bpe_boundary(prefix: str, target: str, enc: tiktoken.Encoding) -> tuple[str, str] | None:
+    """Split `prefix` + `target` so `enc.encode(body) + enc.encode(sfx) == enc.encode(prefix + target)`."""
+    if prefix.endswith(" "):
+        body, lead = prefix[:-1], " "
+    else:
+        body, lead = prefix, ""
+    sfx = lead + target
+    if enc.encode(body + sfx) == enc.encode(body) + enc.encode(sfx):
+        return body, sfx
+    return None
+
+
 def extract_heldout_defs(
     clean_docs: Sequence[tuple[int, np.ndarray]],
     enc: tiktoken.Encoding,
 ) -> tuple[list[HeldOutDef], list[list[int]]]:
-    """Extract real (definition, caller) pairs + distractor token buffers from clean docs."""
+    """Extract syntactically valid Python 3 (def, non-recursive standalone call) pairs via AST."""
     defs: list[HeldOutDef] = []
     distractors: list[list[int]] = []
     seen_names: set[str] = set()
 
-    def_pat = re.compile(
-        r"^def ([a-zA-Z_][a-zA-Z0-9_]{5,26})\(([^)\n]{0,80})\):\n((?:    [^\n]*\n){2,14})",
-        re.M,
-    )
     for doc_idx, seg in clean_docs:
         tok_list = seg.tolist()
         text = enc.decode(tok_list)
         matched_any = False
-        for m in def_pat.finditer(text):
-            fname = m.group(1)
-            if fname.startswith("__") or fname in seen_names:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(text)
+        except SyntaxError:
+            if len(tok_list) >= 250:
+                distractors.append(tok_list)
+            continue
+
+        lines = text.splitlines(keepends=True)
+        # Precompute character offsets of each 1-based line start
+        line_starts = [0]
+        for ln in lines:
+            line_starts.append(line_starts[-1] + len(ln))
+
+        top_nodes = list(tree.body)
+        for ni, node in enumerate(top_nodes):
+            if not isinstance(node, ast.FunctionDef) or node.end_lineno is None:
                 continue
-            rest = text[m.end() :]
-            call_m = re.search(rf"\b{re.escape(fname)}\(", rest)
-            if not call_m:
+            fname = node.name
+            if fname.startswith("_") or not (6 <= len(fname) <= 28) or fname in seen_names:
                 continue
-            # Take up to 450 chars immediately before the call site, ensuring fname doesn't appear inside it!
-            call_pos = call_m.start()
-            ctx_start = max(0, call_pos - 450)
-            # Align to a newline for clean Python syntax
-            nl = rest.find("\n", ctx_start, call_pos)
-            if nl != -1 and call_pos - nl >= 40:
+            n_lines = node.end_lineno - node.lineno + 1
+            if not (3 <= n_lines <= 28):
+                continue
+
+            # Find a genuine standalone call `fname(...)` in a LATER top-level node (non-recursive, non-attribute!)
+            call_char_pos: int | None = None
+            for later in top_nodes[ni + 1 :]:
+                for sub in ast.walk(later):
+                    if (
+                        isinstance(sub, ast.Call)
+                        and isinstance(sub.func, ast.Name)
+                        and sub.func.id == fname
+                    ):
+                        pos = line_starts[sub.lineno - 1] + sub.col_offset
+                        if text[pos : pos + len(fname) + 1] == f"{fname}(":
+                            call_char_pos = pos
+                            break
+                if call_char_pos is not None:
+                    break
+            if call_char_pos is None:
+                continue
+
+            # Caller prefix must start strictly AFTER the function definition ends (no mid-body leakage!)
+            after_def_pos = line_starts[node.end_lineno]
+            if call_char_pos <= after_def_pos:
+                continue
+            ctx_start = max(after_def_pos, call_char_pos - 450)
+            nl = text.find("\n", ctx_start, call_char_pos)
+            if nl != -1 and call_char_pos - nl >= 40:
                 ctx_start = nl + 1
-            caller_prefix = rest[ctx_start:call_pos]
+            caller_prefix = text[ctx_start:call_char_pos]
             if fname in caller_prefix or len(caller_prefix.strip()) < 30:
                 continue
-            def_snippet = m.group(0).rstrip() + "\n"
-            # Make sure tokenizing fname has >= 1 token
-            if not enc.encode(fname):
+
+            # Verify exact GPT-2 BPE boundary on both `caller_prefix + fname` and `caller_prefix + fname + "("`
+            caller_hdr = f"\n# file: app/caller_{doc_idx}.py\n{caller_prefix}"
+            if (
+                _split_bpe_boundary(caller_hdr, fname, enc) is None
+                or _split_bpe_boundary(caller_hdr, fname + "(", enc) is None
+            ):
                 continue
+
+            def_snippet = "".join(lines[node.lineno - 1 : node.end_lineno]).rstrip() + "\n"
+            # Verify the extracted function snippet parses standalone as valid Python 3
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", SyntaxWarning)
+                    ast.parse(def_snippet)
+            except SyntaxError:
+                continue
+
+            params = ast.unparse(node.args) if hasattr(ast, "unparse") else ""
             seen_names.add(fname)
             defs.append(
                 HeldOutDef(
                     doc_index=doc_idx,
                     func_name=fname,
-                    params=m.group(2).strip(),
+                    params=params,
                     def_snippet=def_snippet,
                     caller_prefix=caller_prefix,
                     tokens_sha256=hashlib.sha256(seg.astype("<u2", copy=False)).hexdigest()[:16],
@@ -160,10 +221,10 @@ def extract_heldout_defs(
             )
             matched_any = True
             break
+
         if not matched_any and len(tok_list) >= 250:
             distractors.append(tok_list)
 
-    # Also allow non-target definitions' full files as distractors if distractor pool is small
     if len(distractors) < 20:
         for _, seg in clean_docs:
             if len(seg) >= 250:
@@ -286,8 +347,21 @@ def build_multifile_suite(
                 )
             )
 
-            # 4-way cross-file bug-patch choice: 1 true symbol + 3 distractors from other held-out defs
-            wrong_pool = [x for x in defs if x.func_name != d.func_name]
+            # 4-way cross-file bug-patch choice: 1 true symbol + 3 BPE-compatible distractors
+            patch_prefix_txt = (
+                f"\n# file: app/fix_{d.doc_index}.py\n"
+                f"# Fix: call the helper defined in pkg/module_{d.doc_index}.py\n"
+                f"{caller_body}"
+            )
+            patch_prefix_ids_full = enc.encode(patch_prefix_txt)
+            wrong_pool = [
+                x for x in defs
+                if x.func_name != d.func_name
+                and enc.encode(patch_prefix_txt + lead_space + x.func_name + "(")
+                == patch_prefix_ids_full + enc.encode(lead_space + x.func_name + "(")
+            ]
+            if len(wrong_pool) < 3:
+                wrong_pool = [x for x in defs if x.func_name != d.func_name]
             wrongs = rng.sample(wrong_pool, k=3)
             choices = [d.func_name, wrongs[0].func_name, wrongs[1].func_name, wrongs[2].func_name]
             order = list(range(4))
@@ -295,12 +369,7 @@ def build_multifile_suite(
             ordered_choices = [choices[k] for k in order]
             correct_idx = order.index(0)
 
-            patch_prefix_txt = (
-                f"\n# file: app/fix_{d.doc_index}.py\n"
-                f"# Fix: call the helper defined in pkg/module_{d.doc_index}.py\n"
-                f"{caller_body}"
-            )
-            patch_caller_ids = enc.encode(patch_prefix_txt)[-max_piece:]
+            patch_caller_ids = patch_prefix_ids_full[-max_piece:]
             prefix = _pack_with_needle_at_depth(
                 needle_ids, patch_caller_ids, distractors, L, depth, rng, forbidden_name=d.func_name, enc=enc,
             )

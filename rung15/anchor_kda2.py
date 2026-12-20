@@ -592,9 +592,22 @@ class AnchorKDA2(BaseArchitecture):
 
         if self.use_block_attnres:
             with torch.random.fork_rng(devices=[]):
-                self.attn_mixers = nn.ModuleList([BlockAttnResMixer(d) for _ in range(n_layers)])
+                # Layer 0 has only 1 candidate ([tok_emb]), so omit a dead mixer at index 0.
+                self.attn_mixers = nn.ModuleList(
+                    [nn.Identity() if i == 0 else BlockAttnResMixer(d) for i in range(n_layers)]
+                )
                 self.ffn_mixers = nn.ModuleList([BlockAttnResMixer(d) for _ in range(n_layers)])
                 self.final_mixer = BlockAttnResMixer(d)
+
+        if self.pp_swla_window is not None:
+            self._validate_pp_swla_window(self.pp_swla_window)
+
+    @staticmethod
+    def _validate_pp_swla_window(window: int) -> int:
+        w = int(window)
+        if w <= 0 or w % 2 != 0:
+            raise ValueError(f"pp_swla_window must be a positive even integer, got {window}")
+        return w
 
     def set_inference_controls(
         self,
@@ -611,7 +624,7 @@ class AnchorKDA2(BaseArchitecture):
         if clear_pp_swla:
             self.pp_swla_window = None
         elif pp_swla_window is not None:
-            self.pp_swla_window = int(pp_swla_window)
+            self.pp_swla_window = self._validate_pp_swla_window(pp_swla_window)
 
     def _sample_ssr_spec(self, seq_len: int) -> Optional[tuple[int, int]]:
         if not self.training or self.ssr_prob <= 0.0:
@@ -671,7 +684,11 @@ class AnchorKDA2(BaseArchitecture):
         u0: Optional[torch.Tensor] = None
 
         for idx, (blk, bt, st) in enumerate(zip(self.blocks, self.block_types, state["layers"])):
-            x_attn_in = self.attn_mixers[idx](completed, partial) if self.use_block_attnres else x
+            x_attn_in = (
+                (x if idx == 0 else self.attn_mixers[idx](completed, partial))
+                if self.use_block_attnres
+                else x
+            )
             if bt == "mla":
                 delta_attn, new_st = blk.attn_parallel(x_attn_in, u0=u0)
             else:
@@ -726,7 +743,11 @@ class AnchorKDA2(BaseArchitecture):
         u0: Optional[torch.Tensor] = None
 
         for idx, (blk, bt, st) in enumerate(zip(self.blocks, self.block_types, state["layers"])):
-            x_attn_in = self.attn_mixers[idx](completed, partial) if self.use_block_attnres else x
+            x_attn_in = (
+                (x if idx == 0 else self.attn_mixers[idx](completed, partial))
+                if self.use_block_attnres
+                else x
+            )
             if bt == "mla":
                 delta3, new_st = blk.attn_step(x_attn_in.unsqueeze(1), st, u0=u0)
                 delta_attn = delta3.squeeze(1)

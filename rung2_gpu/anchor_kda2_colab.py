@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
+import tiktoken
 import torch
 import torch.nn.functional as F
 
@@ -95,11 +96,13 @@ def eval_packed_val_bpb(
     target_len: int = 512,
     bpt_code: float = 2.210393,
     bpt_eng: float = 4.616183,
+    use_exact_bytes: bool = True,
     return_per_span: bool = False,
 ) -> dict[str, Any]:
-    """Deterministic 1K validation bpb check (optionally returning per-window vectors)."""
+    """Deterministic 1K validation bpb matching rung2_gpu/pilot_eval.py exact decode_bytes."""
     model.eval()
     model.set_inference_controls(fixed_logn=False, clear_pp_swla=True)
+    enc = tiktoken.get_encoding("gpt2") if use_exact_bytes else None
     amp_ctx = (
         torch.amp.autocast(device_type=device.type, dtype=amp_dtype)
         if amp_dtype is not None
@@ -112,7 +115,8 @@ def eval_packed_val_bpb(
         span_vals: list[float] = []
         bs = 8 if device.type == "cuda" else 2
         for i in range(0, len(sub), bs):
-            batch = torch.from_numpy(sub[i : i + bs].astype(np.int64)).to(device)
+            rows = sub[i : i + bs]
+            batch = torch.from_numpy(rows.astype(np.int64)).to(device)
             x, y = batch[:, :-1], batch[:, 1:]
             with amp_ctx:
                 lg = model.forward_sequence(x)[0]
@@ -122,8 +126,16 @@ def eval_packed_val_bpb(
                 y[:, -tlen:].reshape(-1),
                 reduction="none",
             ).view(batch.size(0), tlen)
-            win_bpb = tok_loss.mean(dim=1) / (math.log(2.0) * bpt)
-            span_vals.extend(round(float(v), 6) for v in win_bpb.cpu().tolist())
+            nll_sums = tok_loss.sum(dim=1).cpu().numpy()
+            if enc is not None:
+                byte_counts = np.asarray(
+                    [max(1, len(enc.decode_bytes(row[-tlen:].tolist()))) for row in rows],
+                    dtype=np.float64,
+                )
+            else:
+                byte_counts = np.full(len(rows), float(tlen) * bpt, dtype=np.float64)
+            win_bpb = nll_sums / (math.log(2.0) * byte_counts)
+            span_vals.extend(round(float(v), 6) for v in win_bpb.tolist())
         per_span[dom] = span_vals
         scores[dom] = round(float(np.mean(span_vals)) if span_vals else 0.0, 6)
     scores["mean"] = round(0.5 * (scores["code"] + scores["eng"]), 6)
@@ -227,6 +239,7 @@ def eval_niah_ak2(
 def train_and_eval_arm(
     arm: str,
     *,
+    stage: str = "stage1",
     scale: str,
     seed: int,
     total_steps: int,
@@ -246,6 +259,10 @@ def train_and_eval_arm(
     amp_dtype: torch.dtype | None,
     ref_base_keys: Sequence[str],
     dry_run: bool = False,
+    long_seq_len: int = 4096,
+    long_phase_frac: float = 0.15,
+    checkpoint_every_evals: int = 5,
+    run_post_eval: bool = True,
 ) -> dict[str, Any]:
     arm_dir = out_dir / f"{arm}_s{seed}"
     arm_dir.mkdir(parents=True, exist_ok=True)
@@ -257,7 +274,8 @@ def train_and_eval_arm(
         print(f"[skip] {arm} s{seed} already completed", flush=True)
         return json.loads(result_path.read_text(encoding="utf-8"))
 
-    model = create_anchor_kda2(arm, scale, seed=seed, logn_ref_len=seq_len)
+    overrides = {"ssr_windows": (16, 32)} if dry_run else None
+    model = create_anchor_kda2(arm, scale, seed=seed, logn_ref_len=seq_len, overrides=overrides)
     shared_sha = _shared_weight_sha256(model, ref_base_keys)
     n_params = sum(p.numel() for p in model.parameters())
     model = model.to(device)
@@ -265,31 +283,42 @@ def train_and_eval_arm(
     muon_lr = 0.015 if scale != "164m" else 0.012
     adam_lr = 0.002 if scale != "164m" else 0.0015
     opt = MuonAdamW(model, muon_lr=muon_lr, adam_lr=adam_lr)
+    if device.type == "cuda" and amp_dtype == torch.float16:
+        raise ValueError("Use --dtype bf16 or fp32 for MuonAdamW training (fp16 GradScaler is unsupported with Muon)")
     warmup = min(400, max(10, total_steps // 15))
 
     start_step = 0
     elapsed_train_s = 0.0
     curve: list[dict[str, Any]] = []
+    batch_prefix_sha: str | None = None
     batch_hasher = hashlib.sha256()
+
+    vocab_size = model.tok_emb.num_embeddings
+    stream_rng = np.random.default_rng(2026 + seed)
+    stream = MemmapTokenStream(str(train_bin), vocab_size) if train_bin is not None else None
+    syn_rng = torch.Generator().manual_seed(2026 + seed)
 
     if resume_path.exists():
         ck = torch.load(resume_path, map_location="cpu", weights_only=False)
+        if ck.get("shared_sha256") != shared_sha:
+            raise ValueError(f"Shared init SHA mismatch on resume for {arm} s{seed}")
         model.load_state_dict(ck["model"], strict=True)
         opt.load_state_dict(ck["opt"])
         start_step = int(ck["step"])
         elapsed_train_s = float(ck["elapsed_train_s"])
         curve = list(ck["curve"])
+        batch_prefix_sha = ck.get("batch_prefix_sha256")
+        if ck.get("stream_rng_state") is not None:
+            stream_rng.bit_generator.state = ck["stream_rng_state"]
+        if ck.get("syn_rng_state") is not None:
+            syn_rng.set_state(ck["syn_rng_state"])
+        if ck.get("ssr_rng_state") is not None:
+            model._ssr_rng.setstate(ck["ssr_rng_state"])
+        if ck.get("cpu_rng_state") is not None:
+            torch.set_rng_state(ck["cpu_rng_state"])
+        if device.type == "cuda" and ck.get("cuda_rng_state") is not None:
+            torch.cuda.set_rng_state(ck["cuda_rng_state"], device)
         print(f"[resume] {arm} s{seed} from step {start_step}/{total_steps}", flush=True)
-
-    vocab_size = model.tok_emb.num_embeddings
-    if train_bin is not None:
-        stream = MemmapTokenStream(train_bin, seq_len=seq_len, seed=2026 + seed)
-        # Fast-forward stream deterministically on resume
-        for _ in range(start_step * grad_accum):
-            stream.sample_batch(micro_batch)
-    else:
-        stream = None
-        syn_rng = torch.Generator().manual_seed(2026 + seed)
 
     amp_ctx = (
         torch.amp.autocast(device_type=device.type, dtype=amp_dtype)
@@ -301,6 +330,7 @@ def train_and_eval_arm(
 
     model.train()
     tokens_per_step = micro_batch * grad_accum * seq_len
+    long_start_step = int(round(total_steps * (1.0 - long_phase_frac))) if (stage == "stage3" and long_seq_len > seq_len) else total_steps
     t_seg = time.perf_counter()
 
     for step in range(start_step, total_steps):
@@ -309,23 +339,36 @@ def train_and_eval_arm(
         opt.zero_grad(set_to_none=True)
         step_loss = 0.0
 
-        for _ in range(grad_accum):
+        if step >= long_start_step:
+            cur_seq_len = long_seq_len
+            ratio = max(1, cur_seq_len // seq_len)
+            cur_mb = max(1, micro_batch // ratio)
+            cur_ga = max(1, tokens_per_step // (cur_mb * cur_seq_len))
+        else:
+            cur_seq_len = seq_len
+            cur_mb = micro_batch
+            cur_ga = grad_accum
+
+        for _ in range(cur_ga):
             if stream is not None:
-                x_np, y_np = stream.sample_batch(micro_batch)
+                x_cpu, y_cpu = stream.sample_batch(cur_mb, cur_seq_len, stream_rng)
                 if step < 4:
-                    batch_hasher.update(x_np.tobytes())
-                x = torch.from_numpy(x_np.astype(np.int64)).to(device, non_blocking=True)
-                y = torch.from_numpy(y_np.astype(np.int64)).to(device, non_blocking=True)
+                    batch_hasher.update(x_cpu.numpy().tobytes())
+                x = x_cpu.to(device, non_blocking=True)
+                y = y_cpu.to(device, non_blocking=True)
             else:
-                buf = torch.randint(0, vocab_size, (micro_batch, seq_len + 1), generator=syn_rng)
+                buf = torch.randint(0, vocab_size, (cur_mb, cur_seq_len + 1), generator=syn_rng)
                 if step < 4:
                     batch_hasher.update(buf.numpy().tobytes())
                 x, y = buf[:, :-1].to(device), buf[:, 1:].to(device)
             with amp_ctx:
                 lg = model.forward_sequence(x)[0]
-                loss = F.cross_entropy(lg.reshape(-1, lg.size(-1)), y.reshape(-1)) / float(grad_accum)
+                loss = F.cross_entropy(lg.float().reshape(-1, lg.size(-1)), y.reshape(-1)) / float(cur_ga)
             loss.backward()
             step_loss += float(loss.detach().item())
+
+        if step == 3 or (step == total_steps - 1 and batch_prefix_sha is None):
+            batch_prefix_sha = batch_hasher.hexdigest()[:16]
 
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
@@ -339,6 +382,7 @@ def train_and_eval_arm(
                 model, hold_code, hold_eng, device, amp_dtype,
                 max_windows=8 if dry_run else 64,
                 target_len=min(512, seq_len // 2),
+                use_exact_bytes=not dry_run,
             )
             tok_done = done_step * tokens_per_step
             tps = tok_done / max(elapsed_train_s, 1e-6)
@@ -359,13 +403,27 @@ def train_and_eval_arm(
                 f"val_bpb={val_scores['mean']:.5f} (C={val_scores['code']:.5f} E={val_scores['eng']:.5f})",
                 flush=True,
             )
-            # Periodic crash-recovery checkpoint
-            if not dry_run and done_step < total_steps and done_step % (eval_every * 5) == 0:
+            # Atomic crash-recovery checkpoint with full RNG & optimizer state
+            if done_step < total_steps and checkpoint_every_evals > 0 and done_step % (eval_every * checkpoint_every_evals) == 0:
+                tmp_res = resume_path.with_suffix(".pt.tmp")
                 torch.save(
-                    {"model": model.state_dict(), "opt": opt.state_dict(), "step": done_step,
-                     "elapsed_train_s": elapsed_train_s, "curve": curve},
-                    resume_path,
+                    {
+                        "shared_sha256": shared_sha,
+                        "model": {k: v.detach().cpu() for k, v in model.state_dict().items()},
+                        "opt": opt.state_dict(),
+                        "step": done_step,
+                        "elapsed_train_s": elapsed_train_s,
+                        "curve": curve,
+                        "batch_prefix_sha256": batch_prefix_sha,
+                        "stream_rng_state": stream_rng.bit_generator.state,
+                        "syn_rng_state": syn_rng.get_state(),
+                        "ssr_rng_state": model._ssr_rng.getstate(),
+                        "cpu_rng_state": torch.get_rng_state(),
+                        "cuda_rng_state": torch.cuda.get_rng_state(device) if device.type == "cuda" else None,
+                    },
+                    tmp_res,
                 )
+                tmp_res.replace(resume_path)
             model.train()
             t_seg = time.perf_counter()
 
@@ -373,79 +431,85 @@ def train_and_eval_arm(
         round(torch.cuda.max_memory_allocated(device) / (1024**3), 3) if device.type == "cuda" else 0.0
     )
 
-    # Save stripped weights (delete optimizer resume checkpoint)
+    # Save stripped weights atomically (delete optimizer resume checkpoint)
+    tmp_w = weights_path.with_suffix(".pt.tmp")
     torch.save(
         {"arm": arm, "scale": scale, "seed": seed, "shared_sha256": shared_sha,
          "model": {k: v.detach().cpu() for k, v in model.state_dict().items()}},
-        weights_path,
+        tmp_w,
     )
+    tmp_w.replace(weights_path)
     if resume_path.exists():
         resume_path.unlink()
 
     # Full post-training evaluation across native, fixed_logn, and pp_swla_fixed_logn!
     model.eval()
-    h200_full = eval_packed_val_bpb(
-        model, hold_code, hold_eng, device, amp_dtype,
-        max_windows=len(hold_code), target_len=min(512, seq_len // 2),
-        return_per_span=True,
-    )
-    eval_out: dict[str, Any] = {"hold200_full": h200_full}
-    eval_out.update(_apply_hold200_clean_subsets(h200_full))
+    eval_out: dict[str, Any] = {}
+    if run_post_eval:
+        h200_full = eval_packed_val_bpb(
+            model, hold_code, hold_eng, device, amp_dtype,
+            max_windows=len(hold_code), target_len=min(512, seq_len // 2),
+            use_exact_bytes=not dry_run,
+            return_per_span=True,
+        )
+        eval_out["hold200_full"] = h200_full
+        eval_out.update(_apply_hold200_clean_subsets(h200_full))
 
-    if pool_code is not None and pool_eng is not None:
-        sdoc: dict[str, Any] = {}
-        eval_lens = (seq_len,) if dry_run else (1024, 4096, 8192, 16384)
+        if pool_code is not None and pool_eng is not None:
+            sdoc: dict[str, Any] = {}
+            eval_lens = (seq_len,) if dry_run else (1024, 4096, 8192, 16384)
+            for cond, flogn, pp_w in (
+                ("native", False, None),
+                ("fixed_logn", True, None),
+                ("pp_swla_fixed_logn", True, seq_len),
+            ):
+                model.set_inference_controls(fixed_logn=flogn, pp_swla_window=pp_w, clear_pp_swla=(pp_w is None))
+                sdoc[cond] = eval_clean_single_doc(
+                    model, pool_code, pool_eng, device, amp_dtype,
+                    eval_lens=eval_lens,
+                    target_len=min(512, seq_len // 2),
+                    logn_mode="native",  # AnchorKDA2 applies fixed_logn natively via set_inference_controls!
+                    eval_foreign_16k=not dry_run,
+                    legacy_foreign_control=False,
+                )
+            eval_out["clean_single_doc"] = sdoc
+
+        niah_lens = (seq_len,) if dry_run else (1024, 4096, 8192, 16384)
+        niah_n = 6 if dry_run else 90
+        niah_out: dict[str, Any] = {}
         for cond, flogn, pp_w in (
             ("native", False, None),
             ("fixed_logn", True, None),
             ("pp_swla_fixed_logn", True, seq_len),
         ):
-            model.set_inference_controls(fixed_logn=flogn, pp_swla_window=pp_w, clear_pp_swla=(pp_w is None))
-            sdoc[cond] = eval_clean_single_doc(
-                model, pool_code, pool_eng, device, amp_dtype,
-                eval_lens=eval_lens,
-                target_len=min(512, seq_len // 2),
-                logn_mode="native",  # AnchorKDA2 applies fixed_logn natively via set_inference_controls!
-                eval_foreign_16k=not dry_run,
-                legacy_foreign_control=False,
+            niah_out[cond] = eval_niah_ak2(
+                model, vocab_size, device, amp_dtype,
+                eval_lens=niah_lens, n_cases=niah_n,
+                fixed_logn=flogn, pp_swla_window=pp_w,
             )
-        eval_out["clean_single_doc"] = sdoc
+        eval_out["niah"] = niah_out
 
-    niah_lens = (seq_len,) if dry_run else (1024, 4096, 8192, 16384)
-    niah_n = 6 if dry_run else 90
-    niah_out: dict[str, Any] = {}
-    for cond, flogn, pp_w in (
-        ("native", False, None),
-        ("fixed_logn", True, None),
-        ("pp_swla_fixed_logn", True, seq_len),
-    ):
-        niah_out[cond] = eval_niah_ak2(
-            model, vocab_size, device, amp_dtype,
-            eval_lens=niah_lens, n_cases=niah_n,
-            fixed_logn=flogn, pp_swla_window=pp_w,
-        )
-    eval_out["niah"] = niah_out
-
-    if multifile_suite is not None:
-        mf_out: dict[str, Any] = {}
-        for cond, flogn, pp_w in (
-            ("fixed_logn", True, None),
-            ("pp_swla_fixed_logn", True, seq_len),
-        ):
-            model.set_inference_controls(fixed_logn=flogn, pp_swla_window=pp_w, clear_pp_swla=(pp_w is None))
-            mf_out[cond] = evaluate_multifile_suite(
-                lambda tok: model.forward_sequence(tok)[0], multifile_suite, device, amp_dtype,
-            )
-        eval_out["multifile_dep"] = mf_out
+        if multifile_suite is not None:
+            mf_out: dict[str, Any] = {}
+            for cond, flogn, pp_w in (
+                ("fixed_logn", True, None),
+                ("pp_swla_fixed_logn", True, seq_len),
+            ):
+                model.set_inference_controls(fixed_logn=flogn, pp_swla_window=pp_w, clear_pp_swla=(pp_w is None))
+                mf_out[cond] = evaluate_multifile_suite(
+                    lambda tok: model.forward_sequence(tok)[0], multifile_suite, device, amp_dtype,
+                )
+            eval_out["multifile_dep"] = mf_out
 
     record = {
         "arm": arm,
         "config": ANCHORKDA2_ARMS[arm],
+        "stage": stage,
         "scale": scale,
         "seed": seed,
         "params": n_params,
         "shared_sha256": shared_sha,
-        "batch_prefix_sha256": batch_hasher.hexdigest()[:16],
+        "batch_prefix_sha256": batch_prefix_sha or batch_hasher.hexdigest()[:16],
         "total_steps": total_steps,
         "total_tokens": total_steps * tokens_per_step,
         "train_wall_s": round(elapsed_train_s, 2),
@@ -532,6 +596,7 @@ def main(argv: list[str] | None = None) -> None:
         for arm in args.arms:
             rec = train_and_eval_arm(
                 arm,
+                stage=args.stage,
                 scale=args.scale,
                 seed=seed,
                 total_steps=args.total_steps,

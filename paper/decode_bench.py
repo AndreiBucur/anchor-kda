@@ -210,6 +210,7 @@ def _run_trial(model, base_state, ctx_len, mode, device, decode_steps, warmup_st
     with _phase(device, peaks, "cache_conversion"):
         if dec is not None:
             state = dec.init_state_from_prefill(state)
+    _clear_cache(device)
 
     # Keep only two scalars per row and step. Defer host checks and synchronization
     # until each phase ends so validation never retains a full logit vector.

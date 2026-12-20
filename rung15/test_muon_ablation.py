@@ -131,6 +131,29 @@ class MuonAdamW:
                 p.mul_(1.0 - self.muon_lr * self.weight_decay)
             p.add_(orth, alpha=-self.muon_lr * rms_scale)
 
+    def state_dict(self) -> dict:
+        import copy
+
+        adam_sd = copy.deepcopy(self.adam.state_dict())
+        return {
+            "adam": adam_sd,
+            "muon_bufs": [b.detach().cpu().clone() for b in self.bufs],
+            "muon_lr": float(self.muon_lr),
+            "base_muon_lr": float(self.base_muon_lr),
+            "base_adam_lr": float(self.base_adam_lr),
+        }
+
+    def load_state_dict(self, state: dict) -> None:
+        self.adam.load_state_dict(state["adam"])
+        saved_bufs = state["muon_bufs"]
+        if len(saved_bufs) != len(self.bufs):
+            raise ValueError(f"Muon buffer count mismatch: {len(saved_bufs)} != {len(self.bufs)}")
+        for dst, src in zip(self.bufs, saved_bufs):
+            dst.copy_(src.to(device=dst.device, dtype=dst.dtype))
+        self.muon_lr = float(state.get("muon_lr", self.muon_lr))
+        self.base_muon_lr = float(state.get("base_muon_lr", self.base_muon_lr))
+        self.base_adam_lr = float(state.get("base_adam_lr", self.base_adam_lr))
+
 
 def _train_step_generic(model: BaseArchitecture, xb: torch.Tensor, yb: torch.Tensor, mask: torch.Tensor, opt) -> tuple[float, float]:
     opt.zero_grad(set_to_none=True)

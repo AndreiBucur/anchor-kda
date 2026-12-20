@@ -331,16 +331,29 @@ def summarize_clean16k_contrasts(models_out: dict[str, Any]) -> dict[str, Any]:
         for mode in ("native", "ssmax_1.0"):
             m_out = {}
             for dom in ("code", "eng"):
-                a_seeds = [np.asarray(models_out[s_tag][mode][dom]["by_len"]["16384"]["per_span_bpb"]) for _, s_tag, _ in pairs]
-                b_seeds = [np.asarray(models_out[b_tag][mode][dom]["by_len"]["16384"]["per_span_bpb"]) for _, _, b_tag in pairs]
-                a_mean_doc = np.mean(a_seeds, axis=0)
-                b_mean_doc = np.mean(b_seeds, axis=0)
+                a_16 = [np.asarray(models_out[s_tag][mode][dom]["by_len"]["16384"]["per_span_bpb"]) for _, s_tag, _ in pairs]
+                b_16 = [np.asarray(models_out[b_tag][mode][dom]["by_len"]["16384"]["per_span_bpb"]) for _, _, b_tag in pairs]
+                a_1k = [np.asarray(models_out[s_tag][mode][dom]["by_len"]["1024"]["per_span_bpb"]) for _, s_tag, _ in pairs]
+                b_1k = [np.asarray(models_out[b_tag][mode][dom]["by_len"]["1024"]["per_span_bpb"]) for _, _, b_tag in pairs]
+                a_fg = [np.asarray(models_out[s_tag][mode][dom]["foreign_control"]["per_span_foreign_bpb"]) for _, s_tag, _ in pairs]
+                b_fg = [np.asarray(models_out[b_tag][mode][dom]["foreign_control"]["per_span_foreign_bpb"]) for _, _, b_tag in pairs]
+                a_mean_16 = np.mean(a_16, axis=0)
+                b_mean_16 = np.mean(b_16, axis=0)
+                a_mean_1k = np.mean(a_1k, axis=0)
+                b_mean_1k = np.mean(b_1k, axis=0)
                 per_seed = {
                     seed: paired_doc_bootstrap(a_arr, b_arr)
-                    for (seed, _, _), a_arr, b_arr in zip(pairs, a_seeds, b_seeds)
+                    for (seed, _, _), a_arr, b_arr in zip(pairs, a_16, b_16)
                 }
                 m_out[dom] = {
-                    "seed_averaged_16384": paired_doc_bootstrap(a_mean_doc, b_mean_doc),
+                    "seed_averaged_16384": paired_doc_bootstrap(a_mean_16, b_mean_16),
+                    "seed_averaged_1024": paired_doc_bootstrap(a_mean_1k, b_mean_1k),
+                    "seed_averaged_real_minus_short_16k": paired_doc_bootstrap(
+                        a_mean_16 - a_mean_1k, b_mean_16 - b_mean_1k,
+                    ),
+                    "seed_averaged_foreign_16k": paired_doc_bootstrap(
+                        np.mean(a_fg, axis=0), np.mean(b_fg, axis=0),
+                    ),
                     "per_seed_16384": per_seed,
                 }
             m200[mode] = m_out
@@ -586,6 +599,10 @@ def run_swla_200m_signed(
 
 def verify_committed(clean16k_path: Path = DEFAULT_CLEAN16K_OUT, swla200m_path: Path = DEFAULT_SWLA200M_OUT) -> None:
     """Recompute all contrasts, binomial CIs, and exact McNemar p-values from committed vectors."""
+    if not clean16k_path.exists() and not swla200m_path.exists():
+        raise FileNotFoundError(
+            f"Neither {clean16k_path} nor {swla200m_path} exists to verify"
+        )
     if clean16k_path.exists():
         data = json.loads(clean16k_path.read_text(encoding="utf-8"))
         recomputed = summarize_clean16k_contrasts(data["models"])
