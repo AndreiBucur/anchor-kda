@@ -672,7 +672,7 @@ In the archived measurement eager decode retained an extra reference cache of ab
 \section{Conclusion}
 At 68M parameters and 200M training tokens, signed value reuse improved prediction in three matched runs. The improvement disappeared when we blocked the direct gradient through the copied values. Short interventions favored restoring its direction over increasing the ordinary gradient's norm alone. Representation changes remain correlational.
 
-Common fixed scaling explains part of the apparent long-context advantage. Signed reuse still lowered average loss on the matched 16K documents after excluding exact archive matches. A larger, independently held-out evaluation should test whether the same change reduces cost to a prespecified quality threshold and improves tasks requiring distant information.
+Common fixed scaling explains part of the apparent long-context advantage. Signed reuse still lowered average loss on the matched 16K documents after excluding exact archive matches. A larger, independently held-out evaluation should test whether the same change reduces cost to a prespecified quality threshold and improves tasks requiring distant information. Code, verification scripts, and archived logs are available at \url{https://github.com/AndreiBucur/anchor-kda}.
 
 \paragraph{Use of AI Assistance.}
 AI tools assisted with implementation, analysis, tests and editing. The repository records the numerical checks, source data available for verification and remaining limitations.
