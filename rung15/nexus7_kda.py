@@ -44,6 +44,7 @@ class LogNMLABlock(nn.Module):
         self.d_kv_latent = d_kv_latent if d_kv_latent is not None else max(32, d_model // 2)
         self.use_output_gate = use_output_gate
         self.use_logn_mla = use_logn_mla
+        self.fixed_logn = False
         self.logn_ref_log = math.log(float(logn_ref_len) + 1.0)
         self.use_x0_skip = use_x0_skip
 
@@ -74,7 +75,10 @@ class LogNMLABlock(nn.Module):
 
     def _apply_logn(self, q: torch.Tensor, pos: torch.Tensor) -> torch.Tensor:
         # q: [B, H, T_q, dh], pos: [1, 1, T_q, 1] (1-indexed token position)
-        ratio = torch.log(pos + 1.0) / self.logn_ref_log - 1.0
+        ratio = torch.log(pos + 1.0) / self.logn_ref_log
+        if self.fixed_logn:
+            return q * ratio.clamp_min(1.0).to(q.dtype)
+        ratio = ratio - 1.0
         scale = (1.0 + self.logn_alpha.to(q.dtype) * ratio.to(q.dtype)).clamp(min=0.5, max=2.5)
         return q * scale
 
@@ -86,7 +90,7 @@ class LogNMLABlock(nn.Module):
         h = self.norm1(x)
 
         q = self.q_norm(self.w_q(h).view(B, L, H, dh)).transpose(1, 2)
-        if self.use_logn_mla:
+        if self.use_logn_mla or self.fixed_logn:
             pos = torch.arange(1, L + 1, device=x.device, dtype=torch.float32).view(1, 1, L, 1)
             q = self._apply_logn(q, pos)
 
@@ -121,7 +125,7 @@ class LogNMLABlock(nn.Module):
         c_kv = c_new if kv_cache is None else torch.cat([kv_cache, c_new], dim=1)
         T = c_kv.size(1)
 
-        if self.use_logn_mla:
+        if self.use_logn_mla or self.fixed_logn:
             pos = torch.tensor(float(T), device=x.device, dtype=torch.float32).view(1, 1, 1, 1)
             q = self._apply_logn(q, pos)
 

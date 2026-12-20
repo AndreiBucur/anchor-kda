@@ -2,20 +2,65 @@
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
+import pytest
 
-from paper.overlap_audit import _cluster_block_bootstrap, _stride_offsets, summarize_route_manifest, verify
+from paper.exact_overlap import match_offsets
+from paper.overlap_audit import (
+    LEGACY_PATH,
+    _cluster_block_bootstrap,
+    _scan_panels,
+    summarize_route_manifest,
+    verify,
+)
 
 
-def test_stride_offsets_cover_full_tail():
-    offs_full = _stride_offsets(1025, width=129, stride=64)
-    assert offs_full[0] == 0
-    assert offs_full[-1] == 1025 - 129
-    assert all(b - a <= 64 for a, b in zip(offs_full, offs_full[1:]))
+@pytest.mark.parametrize("width", (1, 5, 129))
+def test_exact_offsets_match_brute_force(width):
+    rng = np.random.default_rng(216)
+    train = rng.integers(0, 65536, 2000, dtype=np.uint16)
+    query = rng.integers(0, 65536, 16385, dtype=np.uint16)
+    train[601:730] = train[:129]
+    query[:129] = train[:129]
+    query[319:448] = train[:129]
+    query[15889:16018] = train[931:1060]
+    query[-129:] = train[-129:]
+    rows = [query, query.copy(), train[:width - 1], train[:width], train[::2]]
+    oracle = {}
+    for i in range(len(train) - width + 1):
+        oracle.setdefault(train[i:i + width].tobytes(), i)
+    for row, offsets in zip(rows, match_offsets(train, rows, width), strict=True):
+        expected = [oracle.get(row[i:i + width].tobytes(), -1) for i in range(len(row) - width + 1)]
+        np.testing.assert_array_equal(offsets, expected)
 
-    offs_tail = _stride_offsets(513, width=129, stride=64)
-    assert offs_tail[0] == 0
-    assert offs_tail[-1] == 513 - 129
+
+def test_scanner_skips_query_boundaries_and_rejects_wraparound():
+    train = np.arange(129, dtype=np.uint16)
+    left = np.r_[train, train[:20]]
+    right = np.r_[train[20:], train]
+    first, second = match_offsets(train, [left, right])
+    assert np.flatnonzero(first >= 0).tolist() == [0]
+    assert np.flatnonzero(second >= 0).tolist() == [109]
+    with pytest.raises(ValueError):
+        match_offsets(train, [train.astype(int) + 65536])
+
+
+def test_only_matches_entirely_inside_final_labels_are_target_hits():
+    # The preceding context token was incorrectly included in the old target slice.
+    train = np.arange(100, 229, dtype=np.uint16)
+    panels = {}
+    for length in (1025, 16385):
+        target = length - 512
+        rows = np.zeros((6, length), dtype=np.uint16)
+        for i, start in enumerate([0, target - 1, target, target + 9, length - 129]):
+            rows[i, start:start + 129] = train
+        rows[-1, -128:] = train[:128]
+        panels[str(length)] = rows
+    result = _scan_panels(train, panels)
+    for name in panels:
+        assert result[name] == {"target_hits": [2, 3, 4], "full_hits": [0, 1, 2, 3, 4]}
 
 
 def test_cluster_block_bootstrap_matches_exact_clean_diff():
@@ -55,12 +100,23 @@ def test_route_manifest_summary_counts():
     assert out["python_total"] == {"n": 8, "hits": 2, "pct": 25.0}
 
 
-def test_committed_overlap_audit_verifies():
+def test_exact_and_legacy_reports_are_distinct():
     report = verify()
-    assert report["route_panels"]["python_total"]["hits"] == 16
-    assert report["route_panels"]["python_total"]["n"] == 144
-    assert report["route_panels"]["panels"]["confirm_eng"]["hits"] == 1
-    assert report["hold200_target_clean"]["arms_3seed"]["signed"]["delta_vs_baseline"] < -0.015
-    assert report["hold200_full_window_clean"]["arms_3seed"]["signed"]["delta_vs_baseline"] < -0.015
-    assert report["tier_a_16k_target_clean"]["code"]["n_clean"] == 7
-    assert report["tier_a_16k_target_clean"]["eng"]["n_clean"] == 10
+    legacy = verify(LEGACY_PATH)
+    assert report["meta"]["stride_tokens"] == 1
+    assert legacy["meta"]["stride_tokens"] == 64
+    assert report["hold200_target_clean"]["n_code_clean"] == 169
+    assert report["hold200_full_window_clean"]["n_eng_clean"] == 251
+    assert report["tier_a_16k_target_clean"]["code"]["n_clean"] == 6
+    assert legacy["tier_a_16k_target_clean"]["code"]["n_clean"] == 7
+
+
+def test_report_rejects_same_count_corrupted_mask(tmp_path):
+    report = verify()
+    hits = report["hold200_target_clean"]["code_hit_indices"]
+    hits[0] = next(i for i in range(256) if i not in hits)
+    hits.sort()
+    path = tmp_path / "altered.json"
+    path.write_text(json.dumps(report))
+    with pytest.raises(AssertionError):
+        verify(path)

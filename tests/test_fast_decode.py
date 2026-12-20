@@ -90,7 +90,9 @@ def test_fast_decode_state_bytes_accounting() -> None:
             dec_abs = FastKDADecoder(model, max_seq_len=64, absorb_mla=True)
             st_abs = dec_abs.init_state_from_prefill(prefill_st)
 
-            # Active bytes without absorption must equal exact prefill tensor bytes
+            from rung2_gpu.eval_suite import _estimate_state_bytes
+
+            assert dec_zero.active_state_bytes(st_zero) == _estimate_state_bytes(prefill_st)
             n_mla = sum(1 for bt in model.block_types if bt == "mla")
             # Each MLA layer adds H * T * 4 bytes for fp32 k_inv_rms scalars
             expected_extra = n_mla * 4 * 20 * 4

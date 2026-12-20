@@ -8,7 +8,7 @@ Produces 6 figures in `paper/figures/`:
   - `fig5_tier_a_causal.{png,svg}`       : Tier A identical-target 1K->16K, A3 inference-time Log-N replacement, A2 causal
                                            intervention matrix, A4 FP32 attention N_eff, and A6 full 5,153-item LAMBADA
   - `fig6_mechanism_and_rope.{png,svg}`  : 6-arm (18-checkpoint) Layer-0 effective rank vs. 1K loss (incl. RWKV-7 convex)
-                                           + 0%-overlap 1K->16K single-doc comparison vs. Transformer++ (RoPE + YaRN)
+                                           + 1K->16K single-doc comparison vs. Transformer++ (RoPE + YaRN)
 
 Every plotted point is loaded directly from `rung2_gpu/*.json` and `paper/*.json`.
 """
@@ -669,7 +669,7 @@ def make_fig5_tier_a_causal(tier_a: dict) -> None:
 def make_fig6_mechanism_and_rope(
     optb: dict, v0_mech: dict, cvx: dict, clean_16k: dict, rope_tf: dict
 ) -> None:
-    """Figure 6: 18-Checkpoint v0 Effective-Rank Mechanism Law & 0%-Overlap 16K vs. RoPE+YaRN Transformer++."""
+    """Figure 6: Covariance effective rank and 16K vs. RoPE+YaRN Transformer++."""
     fig, axes = plt.subplots(1, 2, figsize=(13.2, 4.7))
 
     # Panel A: 6 matched-init arms (18 checkpoints, 3 seeds) — Layer-0 Eff Rank vs hold200 1K bpb
@@ -722,15 +722,15 @@ def make_fig6_mechanism_and_rope(
     r_val = float(np.corrcoef(xs_mean, ys_mean)[0, 1])
     x_line = np.linspace(25.0, 34.4, 50)
     ax.plot(x_line, np.polyval(coef, x_line), "--", color="#475569", lw=1.2, alpha=0.7, zorder=2,
-            label=f"6-arm linear trend (r = {r_val:.3f})")
+            label=f"Fit to six arm means (r = {r_val:.3f})")
     ax.set_xlim(24.5, 35.0)
     ax.set_ylim(0.9935, 1.0155)
-    ax.set_xlabel("Layer-0 Centered Roy–Vetterli Effective Rank ↑")
+    ax.set_xlabel("Effective rank of centered layer-0 covariance")
     ax.set_ylabel("Matched-Init 200M hold200 1K bpb ↓")
-    ax.set_title("A. 18-Checkpoint Mechanism Law (6 Arms × 3 Seeds)")
+    ax.set_title("A. Representation geometry and loss (6 arms × 3 seeds)")
     ax.legend(loc="lower left", fontsize=7.6)
 
-    # Panel B: 0%-Overlap Pure Single-Document 1K -> 16K Code vs. Transformer++ (RoPE + YaRN)
+    # Panel B: Single-Document 1K -> 16K Code vs. Transformer++ (RoPE + YaRN)
     ax = axes[1]
     lens_str = ["1024", "4096", "8192", "16384"]
     x_pos = np.array([0, 2, 3, 4], dtype=float)  # log2(L / 1024)
@@ -773,12 +773,12 @@ def make_fig6_mechanism_and_rope(
     ax.set_xticklabels(["1K", "4K", "8K", "16K"])
     ax.set_xlim(-0.2, 4.65)
     ax.set_ylim(0.525, 0.805)
-    ax.set_xlabel("Single-Document Context Length (log2 scale; 0% overlap, 0 EOT)")
+    ax.set_xlabel("Context length (19 original Python documents)")
     ax.set_ylabel("Exact-Byte Python Code bpb ↓")
-    ax.set_title("B. 68M (1.0B) Leak-Free Single-Doc 16K vs. RoPE+YaRN")
+    ax.set_title("B. Single-document loss at 68M parameters, 1B tokens")
     ax.legend(loc="upper left", fontsize=6.9)
 
-    fig.suptitle("Matched-Init Mechanism Across 6 Gate Designs & 0%-Overlap 16K Scaling vs. Transformer++ (RoPE+YaRN)", y=1.02, fontsize=10.8, fontweight="bold")
+    fig.suptitle("Value geometry after matched training and prediction at longer contexts", y=1.02, fontsize=10.8, fontweight="bold")
     fig.tight_layout()
     _save(fig, "fig6_mechanism_and_rope")
 

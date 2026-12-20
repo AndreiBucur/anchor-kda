@@ -4,20 +4,20 @@ Modular, crash-resumable, cryptographically verified stages:
   1. `convex`  : 3-seed matched-init RWKV-7 convex `[0,1]` value-residual lerp (`C01..C03`,
                  seeds 42/137/2026, 200M tokens each) with bit-exact `shared_sha256` &
                  `batch_sha256` parity against `paper/option_b_results.json`, plus automatic
-                 `hold200`, 32-window zero-overlap `v0` mechanism geometry, and optional
-                 0%-overlap 1K--16K single-document evaluation.
+                 `hold200`, 32-window `v0` mechanism geometry, and optional
+                 1K--16K single-document evaluation.
   2. `logn2x2` : Clean 2x2 matched-init factor separation without Householder beta in (0,2):
                  `B13, B14` (`logn` only) and `B16, B17` (`signed_logn`), plus optional
                  seed 2026 (`B15, B18`), evaluated on `hold200`, `v0` mechanism geometry,
-                 and verified 0%-overlap single-document 1K--16K spans.
+                 and single-document 1K--16K spans.
   3. `rope_tf` : Strong 68M param-matched `Transformer++ (RoPE + YaRN)` (`seed=42`,
                  `tf_target_params=67610888`, `1.0B` tokens, exact Stage 3 MuonAdamW recipe)
                  with periodic bit-exact mid-run checkpointing (`resume_train.pt`) and
                  resumable evaluation on Stage 3 `gold_eval` (Native RoPE + YaRN),
-                 0%-overlap 1K--16K single-doc pool (Native + YaRN), `hold200`, and the
+                 1K--16K single-doc pool (Native + YaRN), `hold200`, and the
                  standardized zero-shot suite (WikiText-103, PIQA, ARC-Easy, WinoGrande,
                  HellaSwag 2K, and full 5,153-item LAMBADA-OpenAI).
-  4. `build_clean_pool` : Builds the verified 0%-overlap pure single-document 16K `.npz` pool.
+  4. `build_clean_pool` : Builds the verified pure single-document 16K `.npz` pool.
 
 Every stage skips already-completed tags/evaluations, supports mid-run crash resume, verifies
 SHA-256 hashes upfront, and strips optimizer state to compact weights (`weights.pt`) on completion.
@@ -145,8 +145,8 @@ def _post_eval_tier_b_arm(
     dry: bool = False,
     run_v0_mech: bool = True,
 ) -> None:
-    """Idempotently run v0 mechanism audit & 0%-overlap single-doc 16K eval on a finished arm."""
-    mech_path = folder / "v0_mechanism.json"
+    """Idempotently run v0 mechanism audit & single-doc 16K eval on a finished arm."""
+    mech_path = folder / ("v0_mechanism.json" if dry else "v0_mechanism_exact.json")
     c16_path = folder / "clean_single_doc_16k.json"
     need_mech = run_v0_mech and not mech_path.exists() and (dry or (hold_dir is not None and (hold_dir / "code.npz").exists()))
     need_c16 = clean_pool_npz is not None and clean_pool_npz.exists() and not c16_path.exists()
@@ -185,6 +185,7 @@ def _post_eval_tier_b_arm(
             "seed": seed,
             "weights_sha256": rec.get("weights_sha256"),
             "n_windows": int(windows.size(0)),
+            "overlap_report": None if dry else "overlap_audit_exact.json",
             "clean_code_indices": clean_code_idx,
             "clean_eng_indices": clean_eng_idx,
             "summary": summary,
@@ -678,13 +679,13 @@ def run_rope_transformer_1b(
             _atomic_write_json(p_yarn, ge_yarn)
             result["gold_eval_yarn"] = ge_yarn
 
-        # 3. Verified 0%-overlap pure single-document 1K--16K pool (Native RoPE + YaRN auto)
+        # 3. Original single-document 1K--16K pool (Native RoPE + YaRN auto)
         if clean_pool_npz is not None and clean_pool_npz.exists():
             p_c16 = out_dir / "eval_clean_single_doc_16k.json"
             if p_c16.exists():
                 result["clean_single_doc_16k"] = json.loads(p_c16.read_text())
             else:
-                print("[rope_tf] Running 0%-overlap single-doc 1K--16K eval (Native RoPE + YaRN)...", flush=True)
+                print("[rope_tf] Running single-doc 1K--16K eval (Native RoPE + YaRN)...", flush=True)
                 with np.load(clean_pool_npz) as z:
                     pool_code, pool_eng = z["code"], z["eng"]
                 with clean_pool_npz.open("rb") as f:

@@ -17,6 +17,16 @@ import torch.nn.functional as F
 from bench.protocol import ArchConfig, BaseArchitecture, detach_state, masked_ce_loss
 
 
+def inverse_rms(x: torch.Tensor, eps: float) -> torch.Tensor:
+    """Accumulate half inputs in FP32 so finite activations above 256 can be squared."""
+    work = x.float() if x.dtype == torch.float16 else x
+    return work.square().mean(dim=-1, keepdim=True).add(eps).rsqrt()
+
+
+def rms_norm(x: torch.Tensor, weight: torch.Tensor, eps: float) -> torch.Tensor:
+    return (x * inverse_rms(x, eps)).to(x.dtype) * weight
+
+
 class RMSNorm(nn.Module):
     def __init__(self, d: int, eps: float = 1e-6):
         super().__init__()
@@ -24,7 +34,7 @@ class RMSNorm(nn.Module):
         self.eps = eps
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return x * x.pow(2).mean(dim=-1, keepdim=True).add(self.eps).rsqrt() * self.weight
+        return rms_norm(x, self.weight, self.eps)
 
 
 def _invert_unit_lower_doubling(A: torch.Tensor) -> torch.Tensor:

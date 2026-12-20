@@ -2,7 +2,7 @@
 
 Answers two core mechanistic questions on the 3-seed x 5-arm matched-initialization 68M
 200M-token checkpoints (`baseline`, `detached`, `static`, `half_tanh`, `signed` x seeds
-`42, 137, 2026`) using zero-overlap clean windows from `hold200` (`paper/overlap_audit.json`):
+`42, 137, 2026`) using hold200 windows. New runs use the exhaustive mask. The archived table used stride 64.
   1. How does the direct backward gradient reshape layer-0 values `v^(0)`?
      Measures RMS norm, Roy-Vetterli effective rank, token-to-token anisotropy, and
      cosine similarity vs each seed's matched `baseline` checkpoint.
@@ -10,7 +10,7 @@ Answers two core mechanistic questions on the 3-seed x 5-arm matched-initializat
      in softmax Transformers)?
      Measures raw alignment `cos(v_raw^(l), v^(0))`, post-gate alignment
      `cos(v_raw^(l) + g v^(0), v^(0))`, normalized cross-term `C`, energy ratio `R`, and
-     per-token Pearson correlation `corr(g_t, cos(v_raw_t, v0_t))` across all 8 deeper
+     pooled head-token Pearson correlation `corr(g_t, cos(v_raw_t, v0_t))` across all 8 deeper
      KDA layers.
 
 Usage (on Colab, RunPod, or local machine with >=2 GiB free RAM):
@@ -41,6 +41,7 @@ from rung2_gpu.run_tier_b import PRESETS, matched_model
 REPO = Path(__file__).resolve().parent.parent
 PAPER = REPO / "paper"
 OUT_PATH = PAPER / "v0_mechanism_200m.json"
+EXACT_PATH = PAPER / "v0_mechanism_200m_exact.json"
 
 ARM_SPECS: dict[str, list[tuple[str, str, str, str]]] = {
     "baseline": [
@@ -305,14 +306,27 @@ def load_clean_hold200_windows(
     hold_dir: Path | None = None,
     n_windows_per_domain: int = 16,
 ) -> tuple[torch.Tensor, list[int], list[int]]:
-    """Load strictly clean (full-window zero-overlap) `hold200` windows used in Table 13."""
-    overlap = json.loads((PAPER / "overlap_audit.json").read_text(encoding="utf-8"))
+    """Select windows with no full-window 129-token hit in the reference archive."""
+    overlap = json.loads((PAPER / "overlap_audit_exact.json").read_text(encoding="utf-8"))
     hdir = hold_dir if hold_dir is not None else (REPO / "rung2_gpu/runs/hold200")
     full_clean = overlap["hold200_full_window_clean"]
-    clean_code_idx = [i for i in range(256) if i not in set(full_clean["code_hit_indices"])][:n_windows_per_domain]
-    clean_eng_idx = [i for i in range(256) if i not in set(full_clean["eng_hit_indices"])][:n_windows_per_domain]
-    code_arr = np.load(hdir / "code.npz")["packed"][clean_code_idx, :1024]
-    eng_arr = np.load(hdir / "eng.npz")["packed"][clean_eng_idx, :1024]
+
+    def select(domain):
+        path = hdir / f"{domain}.npz"
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != overlap["meta"]["hold200_sha256"][domain]:
+                raise ValueError(f"{path} differs from the holdout used for the overlap mask")
+        hits = set(full_clean[f"{domain}_hit_indices"])
+        with np.load(path) as arrays:
+            packed = arrays["packed"]
+            eligible = [i for i in range(len(packed)) if i not in hits]
+            if not 0 < n_windows_per_domain <= len(eligible):
+                raise ValueError(f"Requested window count outside [1, {len(eligible)}] for {domain}")
+            selected = eligible[:n_windows_per_domain]
+            return packed[selected, :1024], selected
+
+    code_arr, clean_code_idx = select("code")
+    eng_arr, clean_eng_idx = select("eng")
     windows = torch.from_numpy(np.concatenate([code_arr, eng_arr], axis=0).astype(np.int64))
     return windows, clean_code_idx, clean_eng_idx
 
@@ -322,8 +336,10 @@ def run_all(
     n_windows_per_domain: int = 16,
     seeds: tuple[str, ...] = ("42", "137", "2026"),
     convex_dir: Path | None = None,
-    out_path: Path = OUT_PATH,
+    out_path: Path = EXACT_PATH,
 ) -> dict[str, Any]:
+    if out_path.resolve() == OUT_PATH.resolve():
+        raise ValueError("Choose a separate output for the exhaustive mask")
     cont = json.loads((PAPER / "continuation_results.json").read_text(encoding="utf-8"))
     optb = json.loads((PAPER / "option_b_results.json").read_text(encoding="utf-8"))
     windows, clean_code_idx, clean_eng_idx = load_clean_hold200_windows(
@@ -392,6 +408,7 @@ def run_all(
             "device": str(device),
             "seeds": list(seeds),
             "n_windows_per_domain": n_windows_per_domain,
+            "overlap_report": "overlap_audit_exact.json",
             "clean_code_indices": clean_code_idx,
             "clean_eng_indices": clean_eng_idx,
             "hold200_sha256": optb["meta"]["holdout_sha256"],
@@ -423,18 +440,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--n-windows", type=int, default=16, help="Clean hold200 windows per domain.")
     parser.add_argument("--seeds", nargs="+", default=["42", "137", "2026"])
     parser.add_argument("--convex-dir", type=Path, default=None)
-    parser.add_argument("--out", type=Path, default=OUT_PATH)
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--verify", action="store_true", help="Verify committed JSON without loading checkpoints.")
     args = parser.parse_args(argv)
     if args.verify:
-        verify(args.out)
+        verify(args.out or OUT_PATH)
     else:
         run_all(
             device_name=args.device,
             n_windows_per_domain=args.n_windows,
             seeds=tuple(args.seeds),
             convex_dir=args.convex_dir,
-            out_path=args.out,
+            out_path=args.out or EXACT_PATH,
         )
 
 

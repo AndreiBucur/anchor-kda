@@ -1,4 +1,5 @@
 """Paired comparisons for the two fixed inference rules on identical targets."""
+import argparse
 import json
 from pathlib import Path
 
@@ -26,9 +27,17 @@ def compare(data):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify", action="store_true", help="Compare without rewriting the report")
+    args = parser.parse_args()
     here = Path(__file__).parent
     controls = compare(json.loads((here / "tier_a_results.json").read_text()))
-    (here / "paired_controls.json").write_text(json.dumps(controls, indent=2) + "\n")
+    report = here / "paired_controls.json"
+    if args.verify:
+        if controls != json.loads(report.read_text()):
+            raise SystemExit("Paired controls differ from the committed report")
+    else:
+        report.write_text(json.dumps(controls, indent=2) + "\n")
     for group, metrics in controls.items():
         for key, row in metrics.items():
             print(group, key, row["mean_diff"], row["ci95_lo"], row["ci95_hi"])

@@ -176,23 +176,139 @@ def test_transformer_rope_and_yarn_parity_causality_and_param_match():
     assert torch.isclose(inv_yarn[-1], inv_base[-1] / 4.0, rtol=1e-6)
 
 
+def test_exact_filter_at_production_length():
+    import numpy as np
+    from paper.clean_long_eval import _filter_zero_overlap_docs
+
+    train = np.arange(100, 229, dtype=np.uint16)
+    clean = np.zeros(16385, dtype=np.uint16)
+    clean[9477:9605] = train[:128]
+    dirty = []
+    tail_start = len(clean) - (512 + 1024)
+    for start in [9477, tail_start - 65, tail_start + 13, len(clean) - 129]:
+        doc = np.zeros_like(clean)
+        doc[start:start + 129] = train
+        dirty.append(doc)
+    kept, dropped = _filter_zero_overlap_docs(train, [clean, *dirty, dirty[0].copy()])
+    assert dropped == 5 and len(kept) == 1 and kept[0] is clean
+
+
+def test_pool_records_validation_offsets_and_measured_exclusions(tmp_path):
+    import hashlib
+    import numpy as np
+    from paper.clean_long_eval import build_clean_single_doc_pool, EOT_ID
+
+    train = np.arange(100, 229, dtype=np.uint16)
+    train.tofile(tmp_path / "train.bin")
+    for d, base in (("code", 10), ("eng", 20)):
+        docs = np.full((6, 301), EOT_ID, dtype=np.uint16)
+        docs[:, :-1] = np.arange(base, base + 6)[:, None]
+        docs[1, 119:248] = train
+        docs[3] = docs[0]
+        docs.tofile(tmp_path / (d + ".bin"))
+    out = tmp_path / "pool.npz"
+    meta = build_clean_single_doc_pool(
+        tmp_path / "train.bin", tmp_path / "code.bin", tmp_path / "eng.bin",
+        out, n_target=4, seq_len=255, stream_extra_eng=False,
+    )
+    assert meta["train_sha256"] == hashlib.sha256(train).hexdigest()
+    with np.load(out) as data:
+        for d in ("code", "eng"):
+            assert meta[d]["n_dropped_overlap"] == 1
+            assert meta[d]["n_selected"] == 4
+            assert meta[d]["overlap_count"] == meta[d]["eot_count"] == 0
+            rows = meta[d]["rows"]
+            assert [r["source_row"] for r in rows] == [0, 2, 4, 5]
+            for r, tokens in zip(rows, data[d], strict=True):
+                assert r["token_start"] == 301 * r["source_row"] + 44
+                assert r["tokens_sha256"] == hashlib.sha256(tokens).hexdigest()
+
+
+def test_extra_english_uses_original_validation_split_and_pinned_source(monkeypatch):
+    import hashlib
+    import sys
+    from types import SimpleNamespace
+    from paper import clean_long_eval as clean
+    from rung2_gpu.run_plan1_58m import _is_val_hash
+
+    keys = [str(i) for i in range(500)]
+    val = [k for k in keys if _is_val_hash(k)]
+    train = next(k for k in keys if int(hashlib.md5(k.encode()).hexdigest()[:8], 16) % 100 == 98)
+    assert not _is_val_hash(train)
+    examples = [
+        {"id": val[0]}, {"id": train, "url": val[1]}, {}, {"id": val[1]},
+        {"id": val[1]}, {"id": "", "url": val[2]},
+    ]
+
+    def dataset(path, **kwargs):
+        assert path == "HuggingFaceFW/fineweb-edu"
+        assert kwargs["name"] == "sample-10BT"
+        assert kwargs["revision"] == clean.FINEWEB["revision"]
+        assert len(kwargs["revision"]) == 40
+        return [dict(row, text="x" * 800) for row in examples]
+
+    monkeypatch.setitem(sys.modules, "datasets", SimpleNamespace(load_dataset=dataset))
+    monkeypatch.setattr(clean.tiktoken, "get_encoding", lambda _: SimpleNamespace(encode_ordinary=lambda _: [42] * 200))
+    rows = clean._stream_extra_long_eng_docs(129, 10, skip_docs=1)
+    assert [r.source_row for r in rows] == [3, 5]
+    assert all(r.token_start == 71 for r in rows)
+    assert [r.id_sha256 for r in rows] == [hashlib.sha256(k.encode()).hexdigest() for k in val[1:3]]
+
+
+def test_matched_labels_byte_counts_and_donor_locality(monkeypatch):
+    import numpy as np
+    from types import SimpleNamespace
+    from paper import clean_long_eval as clean
+
+    class Probe(torch.nn.Module):
+        def forward_sequence(self, x, state):
+            seen.append(x[0].numpy().copy())
+            # Class 1 logits track the immediately preceding token.
+            return torch.stack([torch.zeros_like(x), x], -1).float(), None, None
+
+    def decode(ids):
+        decoded.append(ids)
+        return b"".join([b"ab" if i else b"a" for i in ids])
+
+    seen, decoded = [], []
+    monkeypatch.setattr(clean.tiktoken, "get_encoding", lambda _: SimpleNamespace(decode_bytes=decode))
+    pool = np.random.default_rng(42).integers(0, 2, (4, 16385), dtype=np.uint16)
+    out = clean.eval_clean_single_doc(
+        Probe(), pool, pool, torch.device("cpu"), None, eval_lens=(1024, 16384),
+    )["code"]
+    assert decoded == pool[:, -512:].tolist() * 2
+    byte_counts = 512 + pool[:, -512:].sum(axis=1)
+    np.testing.assert_array_equal(out["target_bytes"], byte_counts)
+    prev, labels = pool[:, -513:-1].astype(float), pool[:, -512:].astype(float)
+    expected = (np.logaddexp(0, prev) - prev * labels).sum(1) / (math.log(2) * byte_counts)
+    for length in ("1024", "16384"):
+        np.testing.assert_allclose(out["by_len"][length]["per_span_bpb"], expected, atol=1e-6)
+    ctrl = out["foreign_control"]
+    assert ctrl["real_suffix_tokens_including_labels"] == 1025
+    assert ctrl["foreign_minus_short_bpb"] == ctrl["real_minus_short_bpb"] == 0
+    for i, donors in enumerate(ctrl["donor_indices"]):
+        assert set(donors) == set(range(4)) - {i}
+        for k, j in enumerate(donors):
+            x = seen[8 + 3 * i + k]
+            np.testing.assert_array_equal(x[:15360], pool[j, :15360])
+            np.testing.assert_array_equal(x[15360:], pool[i, -1025:-1])
+
+    seen.clear()
+    legacy = clean.eval_clean_single_doc(
+        Probe(), pool, pool, torch.device("cpu"), None, eval_lens=(16384,), legacy_foreign_control=True,
+    )["code"]["foreign_control"]
+    assert legacy["real_suffix_tokens_including_labels"] == 513
+    assert legacy["donor_indices"] == [[1], [2], [3], [0]]
+    np.testing.assert_array_equal(seen[4][:15872], pool[1, :15872])
+
+
 def test_clean_single_doc_eval_and_phase2_dryrun(tmp_path):
     import numpy as np
 
-    from paper.clean_long_eval import _filter_zero_overlap_docs, eval_clean_single_doc
+    from paper.clean_long_eval import eval_clean_single_doc
     from rung2_gpu.phase2_colab import run_rope_transformer_1b, run_tier_b_arms
 
-    # Verify exact 129-token zero-overlap filter catches verbatim match and keeps clean docs
     rng = np.random.default_rng(123)
-    train_arr = rng.integers(10, 4000, size=2000, dtype=np.uint16)
-    clean_doc = rng.integers(10, 4000, size=512, dtype=np.uint16)
-    dirty_doc = clean_doc.copy()
-    dirty_doc[300:460] = train_arr[500:660]  # 160-token exact match guaranteed to contain a stride-16 129-token slice
-    kept, dropped = _filter_zero_overlap_docs(
-        train_arr, [clean_doc, dirty_doc], width=129, target_len=64, prefix_stride=64, target_stride=16
-    )
-    assert dropped == 1 and len(kept) == 1 and np.array_equal(kept[0], clean_doc)
-
     # Verify eval_clean_single_doc runs on tiny TransformerPP (RoPE + YaRN) and NEXUS7KDA (native + ssmax_1.0)
     pool = rng.integers(0, 64, size=(2, 33), dtype=np.uint16)
     rope_cfg = ArchConfig(

@@ -32,12 +32,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from rung1.baselines_2026.gated_deltanet import inverse_rms, rms_norm as _rms_norm
 from rung15.nexus7_kda import LogNMLABlock, NEXUS7KDA, NEXUS7KDABlock
 from rung15.sota_2026_models import KimiKDABlock, KimiKDAHybrid, MLABlock
-
-
-def _rms_norm(x: torch.Tensor, weight: torch.Tensor, eps: float) -> torch.Tensor:
-    return x * x.pow(2).mean(dim=-1, keepdim=True).add(eps).rsqrt() * weight
 
 
 def _cat_linear(linears: list[nn.Linear]) -> tuple[torch.Tensor, Optional[torch.Tensor]]:
@@ -232,6 +229,7 @@ class _FastMLABlock:
         self.inv_sqrt_dh = 1.0 / math.sqrt(float(self.d_head))
         self.use_output_gate = bool(blk.use_output_gate)
         self.use_logn_mla = bool(getattr(blk, "use_logn_mla", False))
+        self.fixed_logn = bool(getattr(blk, "fixed_logn", False))
         self.logn_ref_log = float(getattr(blk, "logn_ref_log", 1.0))
         self.use_x0_skip = bool(getattr(blk, "use_x0_skip", False))
 
@@ -277,7 +275,7 @@ class _FastMLABlock:
         """Compute per-head inverse RMS s_{h,j} for `c_kv` [B, T, d_c] -> contiguous [B, T, H]."""
         B, T, _ = c_kv.shape
         u = F.linear(c_kv, self.w_uk_w).view(B, T, self.n_heads, self.d_head)
-        return u.pow(2).mean(dim=-1).add(self.k_norm_eps).rsqrt().contiguous()
+        return inverse_rms(u, self.k_norm_eps).squeeze(-1).to(u.dtype).contiguous()
 
     def init_cache(
         self,
@@ -339,7 +337,9 @@ class _FastMLABlock:
         cache["len"] = T
         c_kv = c_buf[:, :T]  # contiguous [B, T, d_c]
 
-        if self.use_logn_mla:
+        if self.fixed_logn:
+            q = q * max(1.0, math.log1p(T) / self.logn_ref_log)
+        elif self.use_logn_mla:
             # Pure host-side Python scalar log — zero H2D tensor allocation!
             ratio = math.log(float(T) + 1.0) / self.logn_ref_log - 1.0
             scale = (1.0 + self.logn_alpha.to(q.dtype) * ratio).clamp(min=0.5, max=2.5)
@@ -347,7 +347,7 @@ class _FastMLABlock:
 
         if self.absorb_mla:
             u_new = F.linear(c_new, self.w_uk_w).view(B, H, dh)
-            s_new = u_new.pow(2).mean(dim=-1).add(self.k_norm_eps).rsqrt()  # [B, H]
+            s_new = inverse_rms(u_new, self.k_norm_eps).squeeze(-1).to(u_new.dtype)  # [B, H]
             s_buf = cache["s_buf"]
             s_buf[:, pos] = s_new
             s_all = s_buf[:, :T]  # contiguous [B, T, H]

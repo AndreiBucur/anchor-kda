@@ -1,16 +1,4 @@
-"""Hardware-Optimal, Mathematically Exact Fast Kernels for NEXUS-Latch-Hybrid (MPS, CPU, & CUDA/Triton).
-
-Zero-risk pure systems optimizations (verified exact parity < 1e-5 vs reference!):
-  1. `fast_causal_conv4`: Uses hardware-fused `F.conv1d(groups=C)` on MPS/CUDA (2.86x faster on M1 MPS!)
-     and vectorized tap-sum on CPU (avoiding slow PyTorch CPU depthwise conv backward).
-  2. `fast_gated_latch`: Zero-Python-loop pure-matmul 1D associative latch scan with cached masks.
-  3. `fast_chunkwise_deltanet`:
-     - On NVIDIA CUDA with `flash-linear-attention` (`pip install flash-linear-attention`):
-       automatically dispatches to the fused Triton Tensor-Core `chunk_gated_delta_rule` kernel
-       (4-6x faster on H100/A100, exact same recurrence math!).
-     - On Apple M1 MPS / CPU / CUDA without `fla`: uses cached-mask, 3D-`bmm` matrix-doubling WY
-       with fused `[rhs_k, rhs_v]` projection (exact 0.00e+00 parity with reference!).
-"""
+"""Causal convolution, associative latch and chunkwise gated DeltaNet kernels."""
 
 from __future__ import annotations
 
@@ -128,7 +116,7 @@ def fast_chunkwise_deltanet(
     chunk_size: int = 32,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Exact Gated DeltaNet: dispatches to fused Triton FLA kernel on CUDA if installed,
-    else runs cached-mask 3D-bmm doubling WY with fused [rhs_k, rhs_v]."""
+    else solves the unit-lower triangular WY system in FP32."""
     if _FLA_CHUNK_GDR is not None and q.device.type == "cuda":
         orig_dtype = v.dtype
         if torch.bfloat16 in (q.dtype, k.dtype, v.dtype):
@@ -152,6 +140,11 @@ def fast_chunkwise_deltanet(
         )
         return o_fla.transpose(1, 2).contiguous().to(orig_dtype), S_fla.to(orig_dtype)
 
+    with torch.autocast(device_type=q.device.type, enabled=False):
+        return _deltanet_fallback(q, k, v, alpha, beta, S_init, chunk_size)
+
+
+def _deltanet_fallback(q, k, v, alpha, beta, S_init, chunk_size):
     B, H, L, dk = q.shape
     dv = v.size(-1)
     orig_dtype = v.dtype
@@ -172,7 +165,7 @@ def fast_chunkwise_deltanet(
 
     nc = qf.size(2) // C
     BH = B * H
-    tril, strict, eye = _get_masks(C, qf.device, torch.float32)
+    tril, strict, _ = _get_masks(C, qf.device, torch.float32)
 
     q_c = qf.reshape(BH, nc, C, dk)
     k_c = kf.reshape(BH, nc, C, dk)
@@ -189,24 +182,19 @@ def fast_chunkwise_deltanet(
     if C > 64:
         raise ValueError(f"fast_chunkwise_deltanet supports chunk_size <= 64, got {C}")
     A3 = (b_c.unsqueeze(-1) * D_strict * torch.matmul(k_c, k_c.transpose(-2, -1))).reshape(BH * nc, C, C)
-    inv = eye - A3
-    p = torch.bmm(A3, A3)
-    inv = torch.bmm(inv, eye + p)
-    if C > 4:
-        p = torch.bmm(p, p)
-        inv = torch.bmm(inv, eye + p)
-    if C > 8:
-        p = torch.bmm(p, p)
-        inv = torch.bmm(inv, eye + p)
-    if C > 16:
-        p = torch.bmm(p, p)
-        inv = torch.bmm(inv, eye + p)
-    if C > 32:
-        p = torch.bmm(p, p)
-        inv = torch.bmm(inv, eye + p)
-
-    rhs_kv = torch.cat([(b_c * exp_g).unsqueeze(-1) * k_c, b_c.unsqueeze(-1) * v_c], dim=-1)
-    W_kv = torch.bmm(inv, rhs_kv.reshape(BH * nc, C, dk + dv)).view(BH, nc, C, dk + dv)
+    # Powers of A can grow large before cancelling for repeated keys.
+    # Solve (I + A) W = RHS directly, sharing the solve across K and V.
+    rhs = torch.cat([(b_c * exp_g).unsqueeze(-1) * k_c, b_c.unsqueeze(-1) * v_c], dim=-1)
+    rhs = rhs.reshape(BH * nc, C, dk + dv)
+    if q.device.type == "mps":
+        # MPS lacks solve_triangular. Keep the substitution differentiable.
+        rows = [rhs[:, :1]]
+        for i in range(1, C):
+            rows.append(rhs[:, i:i+1] - torch.bmm(A3[:, i:i+1, :i], torch.cat(rows, dim=1)))
+        solved = torch.cat(rows, dim=1)
+    else:
+        solved = torch.linalg.solve_triangular(A3, rhs, upper=False, unitriangular=True)
+    W_kv = solved.reshape(BH, nc, C, dk + dv)
     W_k, W_v = W_kv.split([dk, dv], dim=-1)
 
     QKT = torch.matmul(q_c, k_c.transpose(-2, -1)) * D_tril

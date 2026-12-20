@@ -1,52 +1,73 @@
-"""Zero-overlap, single-document 1K--16K matched-target & foreign-prefix evaluator.
+"""Single-document matched-target evaluation against a named reference archive.
 
-Constructs a strictly deduplicated (0% verbatim 129-token match vs `train.bin`),
-pure single-document (0 `<|endoftext|>` tokens inside any 16,385-token span)
-evaluation pool for Python code and English, then scores the EXACT same final 512
-target tokens at context lengths 1K, 4K, 8K, 16K, plus a 16K foreign-prefix control.
-
-This directly resolves both evaluation caveats identified in internal audit:
-  1. Packed-document boundaries in Tier A 16K spans.
-  2. Verbatim 129-token cross-repo overlap against `train.bin`.
+New pools exclude every exact 129-token match, including prefix matches.
+The historical clean_single_doc_16k.json used a sampled screen and a
+different supplemental split. Its reported zeros do not certify its rows.
 """
 
 from __future__ import annotations
 
 import gc
 import hashlib
-import json
 import math
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 import tiktoken
 import torch
 import torch.nn.functional as F
 
-from paper.archive_probes.route_audit import scan as scan_exact_129
+from paper.exact_overlap import match_offsets
 from paper.swla_niah import forward_swla_mla
 
 EOT_ID = 50256
+WIDTH = 129
+FINEWEB_SKIP = 600_000
+FINEWEB = {
+    "path": "HuggingFaceFW/fineweb-edu",
+    "name": "sample-10BT",
+    "split": "train",
+    "revision": "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9",
+}
 
 
-def _sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+@dataclass
+class _Candidate:
+    tokens: np.ndarray
+    source: str
+    source_row: int
+    token_start: int
+    id_sha256: str | None = None
+
+    def provenance(self) -> dict[str, Any]:
+        return {
+            "source": self.source,
+            "source_row": self.source_row,
+            "token_start": self.token_start,
+            "id_sha256": self.id_sha256,
+            "tokens_sha256": hashlib.sha256(self.tokens.astype("<u2", copy=False)).hexdigest(),
+        }
 
 
-def _extract_long_docs_from_bin(bin_path: Path, min_len: int, max_candidates: int = 80) -> list[np.ndarray]:
-    """Extract contiguous single-document token arrays (no EOT inside) of length >= min_len."""
+def _sha256(path: Path) -> str:
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _extract_long_docs_from_bin(bin_path: Path, min_len: int, max_candidates: int = 80) -> list[_Candidate]:
+    """Record absolute token offsets. The validation bins do not retain source IDs."""
     arr = np.memmap(bin_path, dtype=np.uint16, mode="r")
-    eots = np.where(arr == EOT_ID)[0]
+    eots = np.flatnonzero(arr == EOT_ID)
     starts = np.concatenate([[0], eots + 1])
     ends = np.concatenate([eots, [len(arr)]])
-    docs: list[np.ndarray] = []
-    for s, e in zip(starts.tolist(), ends.tolist()):
+    docs = []
+    for row, (s, e) in enumerate(zip(starts.tolist(), ends.tolist())):
         if e - s >= min_len:
-            # Take tail `min_len` tokens so targets are natural document continuations
-            seg = np.array(arr[e - min_len : e], dtype=np.uint16)
-            assert not np.any(seg == EOT_ID)
-            docs.append(seg)
+            start = e - min_len
+            docs.append(_Candidate(arr[start:e].copy(), "validation_bin", row, start))
             if len(docs) >= max_candidates:
                 break
     return docs
@@ -56,71 +77,57 @@ def _stream_extra_long_eng_docs(
     min_len: int,
     needed: int,
     *,
-    skip_docs: int = 600_000,
-) -> list[np.ndarray]:
-    """Stream held-out single English documents (>= min_len tokens) from fineweb-edu."""
+    skip_docs: int = FINEWEB_SKIP,
+) -> list[_Candidate]:
+    """Select stable validation IDs. The row skip alone is not a split rule."""
     if needed <= 0:
         return []
     from datasets import load_dataset
 
+    from rung2_gpu.run_plan1_58m import _is_val_hash
+
     enc = tiktoken.get_encoding("gpt2")
-    ds = load_dataset("HuggingFaceFW/fineweb-edu", name="sample-10BT", split="train", streaming=True)
-    docs: list[np.ndarray] = []
-    seen = 0
-    for row in ds:
-        seen += 1
-        if seen <= skip_docs:
+    ds = load_dataset(**FINEWEB, streaming=True)
+    docs = []
+    seen_ids = set()
+    for i, row in enumerate(ds):
+        if i < skip_docs:
             continue
-        doc_id = str(row.get("id", f"row_{seen}"))
-        # Match prepare_mixed_dataset held-out partition (md5 % 100 >= 98)
-        if int(hashlib.md5(doc_id.encode("utf-8")).hexdigest()[:8], 16) % 100 < 98:
+        identity = row.get("id") or row.get("url")
+        if not identity or not _is_val_hash(str(identity)):
             continue
-        text = row.get("text", "")
-        if len(text) < min_len * 3:
+        key = hashlib.sha256(str(identity).encode("utf-8")).hexdigest()
+        text = row.get("text") or ""
+        if key in seen_ids or len(text) < max(120, min_len * 3):
             continue
         ids = enc.encode_ordinary(text)
         if len(ids) >= min_len:
             seg = np.asarray(ids[-min_len:], dtype=np.uint16)
             if not np.any(seg == EOT_ID):
-                docs.append(seg)
+                docs.append(_Candidate(seg, "fineweb_edu", i, len(ids) - min_len, key))
+                seen_ids.add(key)
                 if len(docs) >= needed:
                     break
     return docs
+
+
+def _match_counts(train: np.ndarray, docs: list[np.ndarray], width: int) -> list[int]:
+    return [int(np.count_nonzero(row >= 0)) for row in match_offsets(train, docs, width)]
 
 
 def _filter_zero_overlap_docs(
     train_arr: np.ndarray,
     candidates: list[np.ndarray],
     *,
-    width: int = 129,
+    width: int = WIDTH,
     target_len: int = 512,
-    prefix_stride: int = 256,
-    target_stride: int = 64,
+    prefix_stride: int = 1,
+    target_stride: int = 1,
 ) -> tuple[list[np.ndarray], int]:
-    """Keep ONLY documents with 0 exact 129-token matches vs train_arr (prefix + tail targets)."""
-    if not candidates:
-        return [], 0
-    L = len(candidates[0])
-    # Dense stride-64 coverage on the final (target_len + 1024) tokens + stride-256 across the full prefix
-    tail_start = max(0, L - (target_len + 1024))
-    offs_prefix = list(range(0, max(1, tail_start - width + 1), prefix_stride))
-    offs_tail = list(range(tail_start, L - width + 1, target_stride))
-    if not offs_tail or offs_tail[-1] != L - width:
-        offs_tail.append(L - width)
-    all_offs = sorted(set(offs_prefix + offs_tail))
-
-    win_list: list[np.ndarray] = []
-    owner: list[int] = []
-    for di, doc in enumerate(candidates):
-        for off in all_offs:
-            win_list.append(doc[off : off + width])
-            owner.append(di)
-
-    matrix = np.stack(win_list)
-    hit_rows = set(scan_exact_129(train_arr, matrix))
-    bad_docs = {owner[r] for r in hit_rows}
-    clean = [doc for di, doc in enumerate(candidates) if di not in bad_docs]
-    return clean, len(bad_docs)
+    """Compatibility helper. Legacy sampling arguments no longer reduce coverage."""
+    counts = _match_counts(train_arr, candidates, width)
+    clean = [doc for doc, count in zip(candidates, counts, strict=True) if not count]
+    return clean, len(candidates) - len(clean)
 
 
 def build_clean_single_doc_pool(
@@ -133,53 +140,76 @@ def build_clean_single_doc_pool(
     seq_len: int = 16384,
     stream_extra_eng: bool = True,
 ) -> dict[str, Any]:
-    """Build and save a verified 0%-overlap single-document 16K pool (.npz)."""
+    """Select document tails after one exhaustive pass over the supplied reference."""
     min_len = seq_len + 1
+    if min_len < WIDTH:
+        raise ValueError(f"Pool rows must have at least {WIDTH} tokens")
     train_arr = np.memmap(train_bin, dtype=np.uint16, mode="r")
+    bins = {"code": val_code_bin, "eng": val_eng_bin}
+    candidates = {
+        dom: _extract_long_docs_from_bin(path, min_len, max_candidates=max(64, n_target * 3))
+        for dom, path in bins.items()
+    }
+    if stream_extra_eng:
+        needed = n_target + 6 - len(candidates["eng"])
+        candidates["eng"].extend(_stream_extra_long_eng_docs(min_len, needed))
 
-    code_cands = _extract_long_docs_from_bin(val_code_bin, min_len, max_candidates=max(64, n_target * 3))
-    code_clean, code_dropped = _filter_zero_overlap_docs(train_arr, code_cands)
-    code_sel = code_clean[:n_target]
-
-    eng_cands = _extract_long_docs_from_bin(val_eng_bin, min_len, max_candidates=max(64, n_target * 3))
-    if stream_extra_eng and len(eng_cands) < n_target + 6:
-        extra = _stream_extra_long_eng_docs(min_len, needed=(n_target + 6) - len(eng_cands))
-        eng_cands.extend(extra)
-    eng_clean, eng_dropped = _filter_zero_overlap_docs(train_arr, eng_cands)
-    eng_sel = eng_clean[:n_target]
-
-    assert len(code_sel) >= 4 and len(eng_sel) >= 4, (
-        f"Too few clean single docs: code={len(code_sel)}, eng={len(eng_sel)}"
-    )
-
-    code_mat = np.stack(code_sel).astype(np.uint16)
-    eng_mat = np.stack(eng_sel).astype(np.uint16)
-    # Verify ZERO EOT tokens anywhere in either matrix
-    assert not np.any(code_mat == EOT_ID) and not np.any(eng_mat == EOT_ID)
-
-    out_npz.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(out_npz, code=code_mat, eng=eng_mat)
-    with out_npz.open("rb") as f:
-        pool_sha = hashlib.file_digest(f, "sha256").hexdigest()
+    counts = iter(_match_counts(train_arr, [c.tokens for rows in candidates.values() for c in rows], WIDTH))
     meta = {
         "pool_path": out_npz.name,
-        "pool_sha256": pool_sha,
+        "train_sha256": _sha256(train_bin),
+        "train_tokens": int(train_arr.size),
         "seq_len": seq_len,
-        "code": {
-            "n_candidates": len(code_cands),
-            "n_dropped_overlap": code_dropped,
-            "n_selected": int(code_mat.shape[0]),
-            "eot_count": 0,
-            "overlap_count": 0,
-        },
-        "eng": {
-            "n_candidates": len(eng_cands),
-            "n_dropped_overlap": eng_dropped,
-            "n_selected": int(eng_mat.shape[0]),
-            "eot_count": 0,
-            "overlap_count": 0,
-        },
+        "window_tokens": WIDTH,
+        "stride_tokens": 1,
+        "selection": "document_tail",
+        "n_target": n_target,
+        "stream_extra_eng": stream_extra_eng,
+        "supplement": {
+            **FINEWEB,
+            "partition": "run_plan1_58m._is_val_hash(id or url)",
+            "skip_docs": FINEWEB_SKIP,
+            "tokenizer": "gpt2",
+        } if stream_extra_eng else None,
     }
+    matrices = {}
+    seen = set()
+    for dom, docs in candidates.items():
+        selected, origins = [], []
+        dropped = duplicates = 0
+        for doc in docs:
+            count = next(counts)
+            if count:
+                dropped += 1
+                continue
+            origin = doc.provenance()
+            if origin["tokens_sha256"] in seen:
+                duplicates += 1
+                continue
+            if len(selected) < n_target:
+                seen.add(origin["tokens_sha256"])
+                selected.append(doc.tokens)
+                origins.append(dict(origin, matching_starts=count))
+        if len(selected) < 4:
+            raise ValueError(f"Too few distinct retained {dom} documents: {len(selected)}")
+        matrices[dom] = np.stack(selected)
+        meta[dom] = {
+            "validation_bin_sha256": _sha256(bins[dom]),
+            "n_candidates": len(docs),
+            "n_dropped_overlap": dropped,
+            "n_dropped_duplicate": duplicates,
+            "n_unused": len(docs) - dropped - duplicates - len(selected),
+            "n_selected": len(selected),
+            "eot_count": int(np.count_nonzero(matrices[dom] == EOT_ID)),
+            "overlap_count": sum(row["matching_starts"] for row in origins),
+            "rows": origins,
+        }
+        if meta[dom]["eot_count"] or meta[dom]["overlap_count"]:
+            raise ValueError(f"Unexpected boundary or overlap in retained {dom} documents")
+
+    out_npz.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(out_npz, **matrices)
+    meta["pool_sha256"] = _sha256(out_npz)
     return meta
 
 
@@ -223,9 +253,16 @@ def eval_clean_single_doc(
     logn_mode: str = "native",
     yarn_mode: str = "none",
     eval_foreign_16k: bool = True,
+    legacy_foreign_control: bool = False,
     use_gpt2_bytes: bool = True,
 ) -> dict[str, Any]:
-    """Evaluate matched final-512 bpb across 1K--16K single docs + 16K foreign-prefix control."""
+    """Evaluate matched targets and exchange only context beyond the 1K baseline.
+
+    For historical reproduction, legacy_foreign_control=True uses one donor
+    and retains only one real context token before the first label.
+    """
+    if not eval_lens or not 0 < target_len <= min(eval_lens):
+        raise ValueError("Require at least one context and a positive target length within every context")
     model.eval()
     enc = tiktoken.get_encoding("gpt2") if use_gpt2_bytes else None
     amp_ctx = (
@@ -246,26 +283,22 @@ def eval_clean_single_doc(
             for i in range(n_docs)
         ]
 
+        dom_out["target_bytes"] = span_bytes
+        dom_out["byte_source"] = "gpt2_decode_bytes" if enc is not None else "estimated"
+
+        def score(seg: np.ndarray, i: int, byte_counts=span_bytes) -> float:
+            tokens = torch.from_numpy(seg.astype(np.int64)).to(device)
+            with amp_ctx:
+                lg = _forward_logits(model, tokens[:-1].unsqueeze(0), logn_mode=logn_mode, yarn_mode=yarn_mode)
+            nll = F.cross_entropy(lg[0, -target_len:].float(), tokens[-target_len:], reduction="sum")
+            return float(nll.item()) / (math.log(2.0) * max(byte_counts[i], 1.0))
+
+        by_length = {}
         for L in eval_lens:
-            assert L + 1 <= span_len and target_len <= L
-            per_span_bpb: list[float] = []
-            for i in range(n_docs):
-                seg = mat[i, -(L + 1) :].astype(np.int64)
-                x = torch.from_numpy(seg[:-1]).unsqueeze(0).to(device)
-                y = torch.from_numpy(seg[1:]).unsqueeze(0).to(device)
-                with amp_ctx:
-                    lg = _forward_logits(model, x, logn_mode=logn_mode, yarn_mode=yarn_mode)
-                nll = float(
-                    F.cross_entropy(
-                        lg[0, -target_len:].float(),
-                        y[0, -target_len:],
-                        reduction="sum",
-                    ).item()
-                )
-                bpb = nll / (math.log(2.0) * max(span_bytes[i], 1.0))
-                per_span_bpb.append(bpb)
-                del x, y, lg
-            arr = np.asarray(per_span_bpb, dtype=np.float64)
+            if L + 1 > span_len:
+                raise ValueError(f"Context {L} exceeds pool width {span_len}")
+            per_span_bpb = [score(mat[i, -(L + 1):], i) for i in range(n_docs)]
+            arr = by_length[L] = np.asarray(per_span_bpb, dtype=np.float64)
             dom_out["by_len"][str(L)] = {
                 "mean_bpb": round(float(arr.mean()), 6),
                 "se_bpb": round(float(arr.std(ddof=1) / math.sqrt(len(arr))) if len(arr) > 1 else 0.0, 6),
@@ -274,42 +307,48 @@ def eval_clean_single_doc(
             if device.type == "cuda":
                 torch.cuda.empty_cache()
 
-        # 16K Foreign-Prefix Control (same exact final-512 targets, preceded by foreign doc's prefix)
         max_L = max(eval_lens)
-        if eval_foreign_16k and n_docs >= 2:
-            foreign_bpbs: list[float] = []
-            prefix_len = max_L - target_len
-            for i in range(n_docs):
-                j = (i + 1) % n_docs
-                foreign_prefix = mat[j, :prefix_len]
-                real_tail = mat[i, -(target_len + 1) :]
-                seg = np.concatenate([foreign_prefix, real_tail]).astype(np.int64)
-                assert len(seg) == max_L + 1
-                x = torch.from_numpy(seg[:-1]).unsqueeze(0).to(device)
-                y = torch.from_numpy(seg[1:]).unsqueeze(0).to(device)
-                with amp_ctx:
-                    lg = _forward_logits(model, x, logn_mode=logn_mode, yarn_mode=yarn_mode)
-                nll = float(
-                    F.cross_entropy(
-                        lg[0, -target_len:].float(),
-                        y[0, -target_len:],
-                        reduction="sum",
-                    ).item()
-                )
-                bpb = nll / (math.log(2.0) * max(span_bytes[i], 1.0))
-                foreign_bpbs.append(bpb)
-                del x, y, lg
-            f_arr = np.asarray(foreign_bpbs, dtype=np.float64)
-            r_arr = np.asarray(dom_out["by_len"][str(max_L)]["per_span_bpb"], dtype=np.float64)
-            diff = f_arr - r_arr  # positive = real prefix helps over foreign prefix
-            dom_out["foreign_control"] = {
+        short = max(1024, target_len) if max_L > 1024 else min(eval_lens)
+        if eval_foreign_16k and n_docs >= 2 and (short < max_L or legacy_foreign_control):
+            keep = (target_len if legacy_foreign_control else short) + 1
+            n_donors = 1 if legacy_foreign_control else min(3, n_docs - 1)
+            donors = [[(i + j + 1) % n_docs for j in range(n_donors)] for i in range(n_docs)]
+            scores = np.empty((n_docs, n_donors), dtype=np.float64)
+            for i, donor_ids in enumerate(donors):
+                for k, j in enumerate(donor_ids):
+                    if legacy_foreign_control:
+                        prefix = mat[j, :max_L - target_len]
+                    else:
+                        prefix = mat[j, -(max_L + 1) : -keep]
+                    scores[i, k] = score(np.concatenate([prefix, mat[i, -keep:]]), i)
+            f_arr = scores.mean(axis=1)
+            r_arr = by_length[max_L]
+            if legacy_foreign_control:
+                # The original contrast used rounded real BPB and unrounded donor BPB.
+                r_arr = np.asarray(dom_out["by_len"][str(max_L)]["per_span_bpb"])
+            diff = f_arr - r_arr
+            control = dom_out["foreign_control"] = {
+                "mode": "legacy_one_context_token" if legacy_foreign_control else "matched_short_context",
                 "ctx_len": int(max_L),
+                "real_suffix_tokens_including_labels": int(keep),
+                "donor_indices": donors,
+                "per_span_donor_bpb": scores.round(6).tolist(),
                 "foreign_mean_bpb": round(float(f_arr.mean()), 6),
                 "real_mean_bpb": round(float(r_arr.mean()), 6),
                 "real_prefix_gain_bpb": round(float(diff.mean()), 6),
-                "real_prefix_gain_se": round(float(diff.std(ddof=1) / math.sqrt(len(diff))) if len(diff) > 1 else 0.0, 6),
-                "per_span_foreign_bpb": [round(float(v), 6) for v in foreign_bpbs],
+                "real_prefix_gain_se": round(float(diff.std(ddof=1) / math.sqrt(n_docs)), 6),
+                "per_span_foreign_bpb": f_arr.round(6).tolist(),
             }
+            if not legacy_foreign_control:
+                baseline = by_length.get(short)
+                if baseline is None:
+                    baseline = np.array([score(mat[i, -(short + 1):], i) for i in range(n_docs)])
+                control.update(
+                    short_ctx_len=int(short),
+                    short_mean_bpb=round(float(baseline.mean()), 6),
+                    real_minus_short_bpb=round(float((r_arr - baseline).mean()), 6),
+                    foreign_minus_short_bpb=round(float((f_arr - baseline).mean()), 6),
+                )
             if device.type == "cuda":
                 torch.cuda.empty_cache()
 

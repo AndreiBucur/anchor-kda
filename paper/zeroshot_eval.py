@@ -1,4 +1,4 @@
-"""Standardized zero-shot benchmark evaluation on the 4 intact 68M & 164M checkpoints.
+"""External zero-shot benchmark evaluation on the 4 intact 68M & 164M checkpoints.
 
 Addresses common ICLR/TMLR reviewer requests for standard benchmarks beyond custom-prompt
 500-item HellaSwag and LAMBADA:
@@ -6,7 +6,7 @@ Addresses common ICLR/TMLR reviewer requests for standard benchmarks beyond cust
   - PIQA validation (1,838 items; acc & length-normalized acc_norm)
   - ARC-Easy test (2,376 items; acc & acc_norm)
   - WinoGrande validation (1,267 items; acc)
-  - HellaSwag validation (first 2,000 items with standard lm-eval-harness
+  - HellaSwag validation (first 2,000 items with custom activity-labeled
     `activity_label: ctx` prompt format; acc & acc_norm)
 
 Every paired accuracy contrast reports exact two-sided McNemar p-value and 95% paired
@@ -248,7 +248,7 @@ def load_benchmarks(enc: tiktoken.Encoding, hellaswag_n: int = 2000) -> dict[str
         # Store as special tuple handled below!
         wg_items.append((pre, [r["option1"], r["option2"]], post, int(r["answer"]) - 1))
 
-    # 5. HellaSwag validation (standard lm-eval-harness `activity_label + ": " + ctx`)
+    # 5. HellaSwag validation (custom activity-labeled `activity_label + ": " + ctx`)
     hs_ds = load_dataset("Rowan/hellaswag", split="validation")
     hs_items = []
     for i, r in enumerate(hs_ds):

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "anchor-kda"
 version = "0.1.0"
-description = "AnchorKDA: Gated Value Residuals and Reference-Anchored Log-N Scaling for Hybrid Linear Attention"
+description = "AnchorKDA: Does the Backward Path Matter When Hybrid Attention Reuses Early Values?"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"

@@ -82,3 +82,33 @@ def test_v0_mechanism_metrics_and_cross_term_identity():
     assert s_anc["deeper_mean"]["gate_neg_frac"] > 0.5
     assert -1.0 <= s_anc["deeper_mean"]["gate_rawcos_corr"] <= 1.0
     assert s_anc["v0_eff_rank"] >= 1.0
+
+
+def test_mechanism_windows_bind_exact_mask_to_holdout(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    import numpy as np
+    import pytest
+    from paper import v0_mechanism_200m as mech
+
+    monkeypatch.setattr(mech, "PAPER", tmp_path)
+    digests = {}
+    for domain in ("code", "eng"):
+        path = tmp_path / f"{domain}.npz"
+        np.savez(path, packed=np.arange(3 * 1025).reshape(3, 1025))
+        digests[domain] = hashlib.sha256(path.read_bytes()).hexdigest()
+    report = {
+        "meta": {"hold200_sha256": digests},
+        "hold200_full_window_clean": {"code_hit_indices": [0], "eng_hit_indices": [1]},
+    }
+    (tmp_path / "overlap_audit_exact.json").write_text(json.dumps(report))
+    windows, code, eng = mech.load_clean_hold200_windows(tmp_path, 2)
+    assert code == [1, 2] and eng == [0, 2]
+    assert windows.shape == (4, 1024)
+    assert windows[:, 0].tolist() == [1025, 2050, 0, 2050]
+    with pytest.raises(ValueError, match="window count"):
+        mech.load_clean_hold200_windows(tmp_path, 3)
+    (tmp_path / "eng.npz").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="differs"):
+        mech.load_clean_hold200_windows(tmp_path, 1)

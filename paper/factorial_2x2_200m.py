@@ -1,17 +1,17 @@
-"""Build and verify the 3-seed clean 2x2 matched-init factorial summary (`paper/factorial_2x2_200m.json`).
+"""Build and verify the archived 3-seed 2x2 matched-init factorial summary (`paper/factorial_2x2_200m.json`).
 
 Combines all 12 cryptographically matched 200M-token 68M runs across 3 independent seeds
 (`42, 137, 2026`; identical per-seed `shared_sha256`, `batch_sha256`, `data_sha256`,
-`lr_scale`, ZERO beta in (0,2), ZERO RNG shift):
+`lr_scale`, ordinary beta in (0,1), matched shared tensors):
   - `base`:        `B01` (s42), `B03` (s137), `B05` (s2026) — no v0, no Log-N
   - `logn`:        `B13` (s42), `B14` (s137), `B15` (s2026) — no v0, learned affine Log-N
   - `signed`:      `B02` (s42), `B04` (s137), `B06` (s2026) — signed token-gated v0, no Log-N
   - `signed_logn`: `B16` (s42), `B17` (s137), `B18` (s2026) — signed token-gated v0 + learned Log-N
 
 Evaluates all 12 checkpoints on:
-  1. `hold200` 1K packed (full 256+256 and target-clean 174+254 zero-overlap subset) with
+  1. `hold200` 1K packed (full 256+256 and legacy stride-64 subset of 174+254) with
      paired cluster-block bootstrap 95% CIs.
-  2. Verified 0%-overlap pure single-document 1K--16K spans (`19` Python + `20` English,
+  2. Original single-document 1K--16K spans (`19` Python + `20` English,
      0 `<|endoftext|>` boundaries) under BOTH native scaling and common fixed Log-N (`ssmax_1.0`),
      plus 16K foreign-prefix utilization controls.
 

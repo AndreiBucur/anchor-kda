@@ -1,11 +1,11 @@
 """Clean paper-configuration factories for AnchorKDA and AnchorGDN (`anchor_kda.py`).
 
 Exports the exact architectures evaluated in:
-  "AnchorKDA: Gated Value Residuals and Reference-Anchored Log-N Scaling for Hybrid Linear Attention"
+  "AnchorKDA: Does the Backward Path Matter When Hybrid Attention Reuses Early Values?"
 
 Unlike the internal experimental class `rung15.nexus7_kda.NEXUS7KDA` (whose legacy defaults
 keep `use_novelty=True` and `logn_ref_len=256` for backwards compatibility with older lab
-scripts), the factories here default strictly to the paper's locked configuration:
+scripts), the factories default to the historical complete recipe:
   - `use_gated_v0=True`    (zero-initialized per-head token-gated v_0 residual)
   - `use_logn_mla/attn=True`, `logn_ref_len=1024` (per-head learnable affine log-position scaling)
   - `use_householder=True` (negative-eigenvalue beta = 2 * sigmoid(z) in (0, 2), bias init -1.2)
@@ -133,15 +133,27 @@ def create_anchor_kda(
     seed: int = 42,
     chunk_size: int = 64,
     logn_ref_len: int = 1024,
+    fixed_logn: bool = False,
     overrides: Optional[dict[str, Any]] = None,
 ) -> AnchorKDA:
-    """Instantiate a paper-matched AnchorKDA model (`scale` in {'20m', '68m', '164m'})."""
+    """Build AnchorKDA. fixed_logn replaces the MLA temperature at inference.
+
+    Match use_logn_mla to the training configuration for strict weight loading.
+    The fixed rule adds no parameters and applies beyond logn_ref_len only.
+    """
     vocab_size, d_model, max_params, extra = _resolve_preset(
         scale, chunk_size=chunk_size, logn_ref_len=logn_ref_len, overrides=overrides
     )
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(seed)
-        return AnchorKDA(ArchConfig(vocab_size=vocab_size, d_model=d_model, max_params=max_params, seed=seed, extra=extra))
+        model = AnchorKDA(ArchConfig(vocab_size=vocab_size, d_model=d_model, max_params=max_params, seed=seed, extra=extra))
+    if fixed_logn:
+        if extra["logn_ref_len"] <= 0:
+            raise ValueError("fixed_logn requires a positive logn_ref_len")
+        for kind, block in zip(model.block_types, model.blocks):
+            if kind == "mla":
+                block.fixed_logn = True
+    return model
 
 
 def create_anchor_gdn(

@@ -4,10 +4,10 @@ Compacts the archived Stage B evaluation bundle (`complete.json`) into a clean,
 CI-verifiable JSON artifact covering:
   1. Stage 3 `gold_eval` (1K--16K Code, 1K--8K Eng, NIAH copy/overwrite, 16K KV state)
      under BOTH Native RoPE and Training-Free YaRN (`s = L / 1024`).
-  2. Verified 0%-overlap pure single-document 1K--16K spans + 16K foreign-prefix control
+  2. Archived single-document 1K--16K spans + 16K foreign-prefix control
      (`19` Python + `20` English, 0 `<|endoftext|>`).
-  3. Standardized OOD zero-shot suite (WikiText-103, PIQA, ARC-Easy, WinoGrande,
-     standard-prompt HellaSwag 2K) + full 5,153-item LAMBADA-OpenAI + `hold200` 1K.
+  3. External zero-shot suite (WikiText-103, PIQA, ARC-Easy, WinoGrande,
+     custom-prompt HellaSwag 2K) + full 5,153-item LAMBADA-OpenAI + `hold200` 1K.
 
 Usage:
     python3 -m paper.rope_tf_1b --rebuild --archive-dir /path/to/phase2_colab/rope_tf
