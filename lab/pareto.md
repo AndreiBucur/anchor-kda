@@ -1,6 +1,6 @@
 # NewArchitectureOfAI — Pareto Leaderboard
 
-_Auto-generated from `lab/ledger.jsonl` (1008 logged runs)._
+_Auto-generated from `lab/ledger.jsonl` (1015 logged runs)._
 
 | Rank | Tag | Model | Paradigm | Split | Overall | Coding | CompUse | Memory | Efficiency | Params | Lat(1024)/Lat(64) | State Growth |
 |---:|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -1041,3 +1041,10 @@ These evaluations use separate language-model metrics and have no Rung 0 rank.
 | `replay_content_4783_960` | Mac CPU | Frozen text control at step 960, model 4783, 3 blocks across 8 streams | [Results](../paper/archive_probes/REPLAY_RESULTS.md) |
 | `replay_content_4861_240` | Mac CPU | Frozen text control at step 240, model 4861, 2 blocks across 8 streams | [Results](../paper/archive_probes/REPLAY_RESULTS.md) |
 | `replay_content_4861_960` | Mac CPU | Frozen text control at step 960, model 4861, 3 blocks across 8 streams | [Results](../paper/archive_probes/REPLAY_RESULTS.md) |
+| `audit_6533737_aggregate` | Mac CPU | Recomputed stage and zero-shot comparisons, rebuilt archived summaries and checked the public release | [Results](../output/audit-6533737/aggregate.json) |
+| `audit_6533737_kernels` | Mac CPU | Compared random KDA and GDN outputs, gradients, step and decode paths with direct references | [Results](../output/audit-6533737/kernels.txt) |
+| `audit_6533737_numerics` | Mac CPU and MPS | Reproduced degenerate FP16 outputs and repeated-token GDN fallback instability | [Results](../output/audit-6533737/numerics.txt) |
+| `audit_6533737_overlap` | Mac CPU | Exhaustive archive scan found two prefix matches in 39 single documents and none in their scored targets | [Results](../output/audit-6533737/report.json) |
+| `audit_6533737_replay` | Mac CPU | Replayed all three matched 200M batch streams and verified each digest | [Results](../output/audit-6533737/sampled.json) |
+| `audit_6533737_filtered` | Mac CPU | Eight arms on five masks with paired block intervals. Signed gain survives full-window exclusion | [Results](../output/audit-6533737/filtered.json) |
+| `audit_6533737_heads` | Mac CPU | Nine frozen checkpoints on 30 windows. Signed correlation changes from -0.155 to -0.052 after centering heads | [Results](../output/audit-6533737/heads.json) |

@@ -175,6 +175,12 @@ The **connection** lets deeper layers reuse information from the first layer whe
 - **Three-seed clean 2×2 matched-init factorial (`B14, B17` seed 137 + `B15, B18` seed 2026 + `B03–B06` 16K single-doc eval, `paper/factorial_2x2_200m.json`):** Completed all 12 matched 200M-token checkpoints across seeds `42, 137, 2026` (`4/4` exact SHA-256 parity on all six new arms `B13–B18`). At 1K, `v_0` accounts for `94.3%` of the combined gain (`90.7%, 93.9%, 98.5%`; `1.01157 → 0.99609`) and learned Log-N adds `7.9%` (`1.01027`, combined `0.99516`, interaction `+0.000372`). At 16K on pure zero-overlap single documents, replacing learned slopes with fixed Log-N (`ssmax_1.0`) improves `12/12` Log-N-trained cells, signed `v_0` delivers `-0.0356 bpb` Code (`CI [-0.0489, -0.0231]`, `3/3` seeds) and `-0.0159 bpb` Eng (`CI [-0.0289, -0.0017]`, `3/3` seeds) under common fixed Log-N, and `v_0`-only + fixed Log-N (`0.6781 / 1.5060`) matches native trained `signed_logn` (`0.6801 / 1.5046`) without 1K calibration drift.
 - **Decision:** Added publication Figure 6 (`fig6_mechanism_and_rope.png`), folded all three Phase 2 studies (Stage A convex, Stage B RoPE+YaRN 1.0B, Stage C 3-seed 2×2 factorial) across `paper/anchor_kda.tex` / `paper/anchor_kda.pdf` (26 pages, 0 overfull boxes), and expanded `paper/verify_tables.py` to 682 programmatic checks and `.github/workflows/ci.yml` to run all verifiers.
 
+## 20 December 2026 · Independent review of the AnchorKDA preprint
+
+[Audit and corrected comparisons](../output/audit-6533737/README.md) · [Evaluation](../output/audit-6533737/evaluation.md) · [Decoder](../output/audit-6533737/decode.md)
+
+The signed-only 1K loss gain survives exact filtering. The earlier overlap check missed 129-token matches between sampled offsets, including two prefixes in 39 single documents. The three 200M sampler replays matched the archived batch hashes. None of the 39 final target regions had such a match. English prefix 14 had one in two training seeds. The 164M code interval crosses zero. Across nine frozen checkpoints, within-head centering weakens the signed gate association. The six-arm rank correlation cannot establish mediation. The 25.5% serving claim requires a symmetric cache comparison. Trained MPS FP16 and CPU GDN fallback checks exposed numerical failures. Preserve the earlier records and qualify the claims before release. Local audit only, no paid jobs.
+
 ## Before running a new experiment
 
 1. Search this timeline, the [knowledge notes](knowledge.md), and the [ledger](ledger.jsonl) by model, hypothesis and intervention. Older scale studies are stored in the linked result files and may lack individual ledger entries. Ledger entries include diagnostics, branches and overhead. Their count is not a count of independent studies.
@@ -190,4 +196,4 @@ The **connection** lets deeper layers reuse information from the first layer whe
 - **Should we repeat the training-only, delayed or gradient-agreement screens?** No unchanged repeat is indicated. The sign rule lost to blocking 6/6 in the timing study. Revisit only with a new mechanism, different regime or independent replication target.
 - **Can a general method be claimed?** The earlier KDA effect is credible within its experiment. A reproducible advantage across architectures and budgets remains open.
 
-<!-- ledger-through: replay_content_4861_960 -->
+<!-- ledger-through: audit_6533737_heads -->
