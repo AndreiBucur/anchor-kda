@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 import torch
 
-from paper.repair_age import END, OTHER, SAVED, evaluate, rate, reference, stream
-from paper.repair_age_results import SUMMARY, decisions, summarize
-from paper.repair_probe import FRESH, adapt, score
-from paper.reuse_probe import STEPS, draw, make
+from paper.archive_probes.repair_age import END, OTHER, SAVED, evaluate, rate, reference, stream
+from paper.archive_probes.repair_age_results import SUMMARY, decisions, summarize
+from paper.archive_probes.repair_probe import FRESH, adapt, score
+from paper.archive_probes.reuse_probe import STEPS, draw, make
 
 
 def test_continuation_keeps_original_batches_and_floor():
@@ -69,7 +69,7 @@ def test_specific_benefit_requires_both_bounds_and_utility():
 
 
 @pytest.mark.skipif(
-    not (SUMMARY.parent.parent / "rung2_gpu/runs/pilot40/data/train.bin").is_file(),
+    not (SUMMARY.resolve().parents[2] / "rung2_gpu/runs/pilot40/data/train.bin").is_file(),
     reason="requires local training cache under rung2_gpu/runs/",
 )
 def test_archived_age_estimates_and_within_start_pairing():
@@ -100,9 +100,9 @@ def test_archived_age_estimates_and_within_start_pairing():
 
 
 def test_archived_checkpoint_roundtrip():
-    from paper.repair_age import load_checkpoint, metrics
-    from paper.repair_probe import config
-    from paper.reuse_probe import HERE, predict
+    from paper.archive_probes.repair_age import load_checkpoint, metrics
+    from paper.archive_probes.repair_probe import config
+    from paper.archive_probes.reuse_probe import HERE, predict
 
     if not (SAVED / f"{FRESH[0]}_960.pt").exists():
         pytest.skip("Optional checkpoint cache not present")

@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 import torch
 
-from paper.repair_age import metrics
-from paper.replay_probe import block, score
-from paper.replay_results import SUMMARY, decide, effects, summarize
-from paper.reuse_probe import make, predict
+from paper.archive_probes.repair_age import metrics
+from paper.archive_probes.replay_probe import block, score
+from paper.archive_probes.replay_results import SUMMARY, decide, effects, summarize
+from paper.archive_probes.reuse_probe import make, predict
 
 
 def test_replay_preserves_order_and_never_uses_future_batches():
@@ -52,7 +52,7 @@ def test_general_improvement_is_not_specific():
 
 
 @pytest.mark.skipif(
-    not (SUMMARY.parent.parent / "rung2_gpu/runs/pilot40/data/train.bin").is_file(),
+    not (SUMMARY.resolve().parents[2] / "rung2_gpu/runs/pilot40/data/train.bin").is_file(),
     reason="requires local training cache under rung2_gpu/runs/",
 )
 def test_archived_replay():
@@ -97,15 +97,15 @@ def test_first_scoring_pass_allows_subsequent_adaptation():
     from unittest.mock import patch
 
     import rung15.sota_2026_models as kda
-    from paper.repair_probe import fit
-    from paper.replay_probe import verify_off
+    from paper.archive_probes.repair_probe import fit
+    from paper.archive_probes.replay_probe import verify_off
 
     teacher, _ = make("signed", 4327)
     teacher.requires_grad_(False).eval()
     x = torch.arange(2 * 129).reshape(2, 129) % 256
     with (
         patch.object(kda, "_KDA_MASK_CACHE", {}),
-        patch("paper.repair_probe.STEPS_REPAIR", 1),
+        patch("paper.archive_probes.repair_probe.STEPS_REPAIR", 1),
     ):
         score(teacher, x, "intact")
         adapted, history = fit(teacher, [x], [None], "early", "labels")
@@ -114,7 +114,7 @@ def test_first_scoring_pass_allows_subsequent_adaptation():
 
 
 def test_text_control_excludes_diagonal_and_omitted_models():
-    from paper.replay_content import comparison
+    from paper.archive_probes.replay_content import comparison
 
     # Asymmetric scores reveal both row-only and column-only omission errors.
     scores = [[2, 6, 9], [4, 2, 7], [3, 5, 1]]
@@ -142,7 +142,7 @@ def test_text_control_excludes_diagonal_and_omitted_models():
 
 
 def test_archived_text_control():
-    from paper.replay_content import summarize as content
+    from paper.archive_probes.replay_content import summarize as content
 
     actual = content()
     saved = json.loads((SUMMARY.parent / "replay_content_summary.json").read_text())

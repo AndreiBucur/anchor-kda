@@ -8,7 +8,16 @@
 [![License: Apache-2.0](https://img.shields.io/badge/Code-Apache%202.0-blue.svg)](LICENSE)
 [![License: CC BY 4.0](https://img.shields.io/badge/Paper-CC%20BY%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by/4.0/)
 
-[3-minute plain-English explainer](EXPLAINER.md) · [KDA evidence review](paper/KDA_EVIDENCE.md) · [200M matched-init study](paper/RESULTS_200M.md) · [Research timeline and decisions](lab/TIMELINE.md) · [Prior work on value reuse and feedback](paper/FEEDBACK_PRIOR_WORK.md)
+[Paper PDF](paper/anchor_kda.pdf) · [3-minute plain-English explainer](EXPLAINER.md) · [KDA evidence review](paper/KDA_EVIDENCE.md) · [200M matched-init study](paper/RESULTS_200M.md) · [Research timeline](lab/TIMELINE.md) · [Prior work](paper/FEEDBACK_PRIOR_WORK.md)
+
+> **Start Here (Core Paper & Reproduction):**
+> - **Main Paper:** [`paper/anchor_kda.pdf`](paper/anchor_kda.pdf) ([LaTeX source](paper/anchor_kda.tex), 26 pp., 6 figures in [`paper/figures/`](paper/figures/))
+> - **Core Code:** [`anchor_kda.py`](anchor_kda.py) (`create_anchor_kda`, `create_anchor_gdn`), [`fast_decode.py`](fast_decode.py) (`FastKDADecoder`), [`rung15/nexus7_kda.py`](rung15/nexus7_kda.py), [`rung2_gpu/peer_models.py`](rung2_gpu/peer_models.py)
+> - **Verify All Tables, Figures & Tests Locally (CPU, no GPU or `.pt` weights required):**
+>   ```bash
+>   pip install -e ".[dev]"
+>   python3 paper/verify_tables.py && python3 paper/audit_tier_a.py && pytest -v tests/
+>   ```
 
 **`AnchorKDA`** (and its transfer variant **`AnchorGDN`**) is a **~25-line augmentation** (`+0.026%` to `+0.062%` parameters across `20M–164M` scale, `0` extra persistent state, `-0.3%` to `-1.2%` training throughput delta at `68M–164M`, native to `fla.ops.kda.chunk_kda` and `fla.ops.gated_delta_rule`) for local 3:1 hybrid linear-attention models:
 
@@ -74,7 +83,8 @@ next_logits, fast_state = decoder.step(torch.tensor([42]), fast_state)  # fused 
 
 ## Repository Map & Reproduction
 
-- **Paper & Figures:** [`paper/anchor_kda.pdf`](paper/anchor_kda.pdf), [`paper/anchor_kda.tex`](paper/anchor_kda.tex), [`paper/README.md`](paper/README.md), [`paper/KDA_EVIDENCE.md`](paper/KDA_EVIDENCE.md), [`paper/RESULTS_200M.md`](paper/RESULTS_200M.md), [`paper/figures/`](paper/figures/), [`paper/tier_a_causal_suite.py`](paper/tier_a_causal_suite.py), [`paper/tier_a_results.json`](paper/tier_a_results.json), [`paper/continuation_results.json`](paper/continuation_results.json), [`paper/option_b_results.json`](paper/option_b_results.json), [`paper/overlap_audit.py`](paper/overlap_audit.py), [`paper/overlap_audit.json`](paper/overlap_audit.json), [`paper/analyze_mechanisms.py`](paper/analyze_mechanisms.py), [`paper/make_figures.py`](paper/make_figures.py), [`paper/verify_tables.py`](paper/verify_tables.py)
+- **Paper, Figures & Audited JSONs:** [`paper/anchor_kda.pdf`](paper/anchor_kda.pdf), [`paper/anchor_kda.tex`](paper/anchor_kda.tex), [`paper/README.md`](paper/README.md), [`paper/KDA_EVIDENCE.md`](paper/KDA_EVIDENCE.md), [`paper/RESULTS_200M.md`](paper/RESULTS_200M.md), [`paper/figures/`](paper/figures/), [`paper/make_figures.py`](paper/make_figures.py), [`paper/verify_tables.py`](paper/verify_tables.py), [`paper/tier_a_results.json`](paper/tier_a_results.json), [`paper/option_b_results.json`](paper/option_b_results.json), [`paper/convex_200m.json`](paper/convex_200m.json), [`paper/rope_tf_1b.json`](paper/rope_tf_1b.json), [`paper/factorial_2x2_200m.json`](paper/factorial_2x2_200m.json), [`paper/v0_mechanism_200m.json`](paper/v0_mechanism_200m.json), [`paper/clean_single_doc_68m_164m.json`](paper/clean_single_doc_68m_164m.json), [`paper/zeroshot_eval.json`](paper/zeroshot_eval.json), [`paper/swla_niah.json`](paper/swla_niah.json), [`paper/overlap_audit.json`](paper/overlap_audit.json)
+- **Archived Companion Small-Model Probes:** [`paper/archive_probes/`](paper/archive_probes/) (exploratory small-model feedback, routing, steering, repair, and replay companion studies; verified by [`paper/verify_feedback.py`](paper/verify_feedback.py))
 - **Clean Paper Factories & Fast Decode:** [`anchor_kda.py`](anchor_kda.py) (`AnchorKDA`, `AnchorGDN`, `create_anchor_kda`, `create_anchor_gdn`), [`fast_decode.py`](fast_decode.py) (`FastKDADecoder`), [`paper/decode_bench.py`](paper/decode_bench.py), [`paper/decode_bench_cuda.json`](paper/decode_bench_cuda.json), [`paper/decode_bench.json`](paper/decode_bench.json)
 - **Core Implementations:** [`rung15/nexus7_kda.py`](rung15/nexus7_kda.py), [`rung15/sota_2026_models.py`](rung15/sota_2026_models.py) (`KimiKDAHybrid`), [`rung2_gpu/peer_models.py`](rung2_gpu/peer_models.py) (`QwenGDNHybrid`, `AnchorGDNHybrid`, `TransformerPP`)
 - **Evaluator & GPU Suites:** [`rung2_gpu/gold_eval.py`](rung2_gpu/gold_eval.py), [`rung2_gpu/run_stage2_ablation.py`](rung2_gpu/run_stage2_ablation.py), [`rung2_gpu/run_stage3_chinchilla.py`](rung2_gpu/run_stage3_chinchilla.py), [`rung2_gpu/run_stage4_scaling.py`](rung2_gpu/run_stage4_scaling.py), [`rung2_gpu/run_stage5_qwen_anchor.py`](rung2_gpu/run_stage5_qwen_anchor.py)

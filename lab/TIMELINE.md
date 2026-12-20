@@ -42,24 +42,24 @@ The **connection** lets deeper layers reuse information from the first layer whe
 |---|---|---|
 | 12 Dec · [Matched 40M pilot](../paper/PILOT_40M.md) | In two 68M seeds the signed connection saved 0.01614 and 0.01601 bpb. Blocking direct feedback removed roughly 70–74% of the gain. A static gate recovered an inconsistent share. Estimated GPU cost $1.26. | Follow up at a later age on fresh evaluation IDs. The 70–74% figure applies only to the pilot. |
 | 13 Dec · [200M continuation and 16 switches](../paper/RESULTS_200M.md) | Loss fell 1.47% on average. Blocking direct feedback left loss near baseline. Restoring direction at the ordinary strength beat restoring strength alone across two seeds at 40M and 195M. Static gates retained 56–66% of the gain. Estimated GPU cost $5.21. | Strongest evidence for the direct path in this KDA hybrid. Direction did not clearly beat full restoration. The earlier interference and distant-recall findings did not replicate consistently. |
-| 13 Dec · [Transfer study](../paper/TRANSFER_RESULTS.md) | Across two small models, two recipes and three seeds, the learned connection improved over baseline 5/12 times and a training-only route 4/12. With Muon, direct feedback from the start lost to blocking 6/6. Late direction looked promising in GDN. | A connection can help predictions while its extra feedback hurts training. No general upgrade established. |
-| 13 Dec · [Timing study](../paper/TIMING_RESULTS.md) | On six fresh seeds and new documents, late direction beat the original 5/6 and blocking 3/6. Adaptive direction lost to blocking 6/6. Neither primary interval cleared zero. | The timing proposal failed its scale-up rule. Early and late clipping differed. Avoid repeating a timing sweep on this setup. |
-| 13 Dec · [Matched forgetting rules](../paper/DECAY_RESULTS.md) | Two 550,140-parameter models, six new seeds, 60 arms. Restoring full feedback late helped 3/6 seeds in each. Channel minus scalar benefit was −0.001408 bpb, 95% interval [−0.008903, +0.006088]. With scalar decay, feedback from initialization hurt Python 6/6. | Forgetting granularity alone did not explain the KDA result. The Python finding is exploratory. Clipping affected 92–97% of late updates here and none of the earlier 68M switch updates. Test that difference before scaling. |
+| 13 Dec · [Transfer study](../paper/archive_probes/TRANSFER_RESULTS.md) | Across two small models, two recipes and three seeds, the learned connection improved over baseline 5/12 times and a training-only route 4/12. With Muon, direct feedback from the start lost to blocking 6/6. Late direction looked promising in GDN. | A connection can help predictions while its extra feedback hurts training. No general upgrade established. |
+| 13 Dec · [Timing study](../paper/archive_probes/TIMING_RESULTS.md) | On six fresh seeds and new documents, late direction beat the original 5/6 and blocking 3/6. Adaptive direction lost to blocking 6/6. Neither primary interval cleared zero. | The timing proposal failed its scale-up rule. Early and late clipping differed. Avoid repeating a timing sweep on this setup. |
+| 13 Dec · [Matched forgetting rules](../paper/archive_probes/DECAY_RESULTS.md) | Two 550,140-parameter models, six new seeds, 60 arms. Restoring full feedback late helped 3/6 seeds in each. Channel minus scalar benefit was −0.001408 bpb, 95% interval [−0.008903, +0.006088]. With scalar decay, feedback from initialization hurt Python 6/6. | Forgetting granularity alone did not explain the KDA result. The Python finding is exploratory. Clipping affected 92–97% of late updates here and none of the earlier 68M switch updates. Test that difference before scaling. |
 
 ## 13 December 2026 · How feedback affects later reliance
 
-[Companion paper](../output/pdf/feedback_and_value_reuse.pdf) · [Study record and reproduction](../paper/ROUTE_RESULTS.md) · [All contrasts](../paper/ROUTE_TABLES.md)
+[Companion paper](../output/pdf/feedback_and_value_reuse.pdf) · [Study record and reproduction](../paper/archive_probes/ROUTE_RESULTS.md) · [All contrasts](../paper/archive_probes/ROUTE_TABLES.md)
 
 | Study | Finding | Decision |
 |---|---|---|
 | 13 Dec · 36 scalar training runs on six fresh seeds | Disabling clipping changed the feedback benefit by +0.00528 bpb [−0.04514, +0.05570]. Only 2/6 improved. Both policies gave feedback 3/6 wins. | The earlier six losses did not recur. Treat clipping as unresolved. Six initial attempts were discarded after a weight mismatch. Two interrupted traces were replayed exactly. |
 | 13 Dec · 68M model screen and separate confirmation documents | With both shortcuts intact, training with feedback saved 0.01624 bpb at 200M. Removing the shortcut cost 0.17608 more [0.15666, 0.19793] after feedback. Both seeds and both domains agreed. At half strength the excess cost was only 0.00694. | Dependence on a learned path and benefit from training it are distinct. These are two training pairs. The 40M and 200M checkpoints share training histories. |
-| 13 Dec · Archive overlap audit | Five screening windows and twelve confirmation windows matched the training archive exactly despite distinct IDs. Excluding them left a 0.17347 bpb excess confirmation penalty. | Check complete windows before future evaluation. Reserve IDs beyond the [manifest](../paper/route_manifest.json). |
+| 13 Dec · Archive overlap audit | Five screening windows and twelve confirmation windows matched the training archive exactly despite distinct IDs. Excluding them left a 0.17347 bpb excess confirmation penalty. | Check complete windows before future evaluation. Reserve IDs beyond the [manifest](../paper/archive_probes/route_manifest.json). |
 | 13 Dec · Direction and strength controls | Keeping mixed direction across eight recipients cost 0.01105 bpb versus 0.47867 for keeping length under full feedback. Equal-distance angular edits at the final recipient hurt slightly more on both 200M seeds, with mean gap +0.00078 [−0.00084, +0.00262]. | Avoid a universal direction claim. Seek independent training replication before a larger run. The whole cycle cost $0 in GPU rentals. |
 
 ## 13 December 2026 · What the shortcut carries and how reliably it helps
 
-[Expanded paper](../output/pdf/feedback_and_value_reuse_expanded.pdf) · [Study record](../paper/REUSE_RESULTS.md) · [Supplementary tables](../paper/REUSE_TABLES.md)
+[Expanded paper](../output/pdf/feedback_and_value_reuse_expanded.pdf) · [Study record](../paper/archive_probes/REUSE_RESULTS.md) · [Supplementary tables](../paper/archive_probes/REUSE_TABLES.md)
 
 | Study | Finding | Decision |
 |---|---|---|
@@ -67,11 +67,11 @@ The **connection** lets deeper layers reuse information from the first layer whe
 | 13 Dec · Source dropout | The penalty shrank by 0.00919 bpb, of which 0.00912 came from worse intact loss. The saving after removal was uncertain. | Reject this 25% schedule. Never measure robustness by a smaller penalty alone. |
 | 13 Dec · 68M recipient groups | Deleting the final four destinations cost about 9× as much as the first four in both full checkpoints. The excess early/late interaction was +0.02613 bpb. | Test depth placement separately from gate magnitude. These edits reuse the two old training pairs. |
 | 13 Dec · Four-position source | The current token alone in the copy added 0.000264 bpb, compared with 0.49968 for previous positions alone. The edit sizes differed sharply. The gap was uncertain after matching distance. | The gate and ordinary model still have context. Check the current-token initialization bias. No long-memory claim. |
-| 13 Dec · 24 additional KDA training runs | Constant 0.75 attenuation lost its apparent advantage on eight further starts. Full beat the original on 8/8 by 0.01343 bpb on average. | Keep ordinary full feedback as a reference. A third 68M pair has a [tested local setup](../paper/REPLICA_DESIGN.md) and no GPU result. |
+| 13 Dec · 24 additional KDA training runs | Constant 0.75 attenuation lost its apparent advantage on eight further starts. Full beat the original on 8/8 by 0.01343 bpb on average. | Keep ordinary full feedback as a reference. A third 68M pair has a [tested local setup](../paper/archive_probes/REPLICA_DESIGN.md) and no GPU result. |
 
 ## 13 December 2026 · Simpler source and fewer recipients
 
-[Design](../paper/LOCAL_DESIGN.md) · [Second-panel check](../paper/CURRENT_CHECK.md) · [Results](../paper/REUSE_RESULTS.md) · Offline audit package (build locally via `python3 paper/reviewer_package.py`)
+[Design](../paper/archive_probes/LOCAL_DESIGN.md) · [Second-panel check](../paper/archive_probes/CURRENT_CHECK.md) · [Results](../paper/archive_probes/REUSE_RESULTS.md) · Offline audit package (build locally via `python3 paper/archive_probes/reviewer_package.py`)
 
 - **24 additional fits on the first panel.** Retaining only the current token in the shared copy, sending it only to the last recurrent layer, and combining both restrictions each met the paired criteria against full training and the ungated reference. None clearly beat full training. The first-layer convolution on the ordinary path remained active.
 - **Eight additional fits on the second panel.** Current-only reuse beat the ungated model in 7/8 starts after 8/8 on the first panel. Its second-panel saving was 0.010485 bpb [0.002355, 0.018614]. Cost relative to full was 0.002946 [−0.001784, +0.007675], within the 0.010 bound. The original and full reference outcomes were known before this check. These 32 fits reuse earlier starts. They add no new training seeds.
@@ -79,7 +79,7 @@ The **connection** lets deeper layers reuse information from the first layer whe
 
 ## 13 December 2026 · Does a fixed token code suffice?
 
-[Protocol](../paper/CODEBOOK_DESIGN.md) · [Results and controls](../paper/CODEBOOK_RESULTS.md) · [Paper, p. 10](../output/pdf/feedback_and_value_reuse_expanded.pdf)
+[Protocol](../paper/archive_probes/CODEBOOK_DESIGN.md) · [Results and controls](../paper/archive_probes/CODEBOOK_RESULTS.md) · [Paper, p. 10](../output/pdf/feedback_and_value_reuse_expanded.pdf)
 
 - **24 fits, first panel.** Frozen per-byte codes versus one shared vector gave +0.000035 bpb [−0.008763, +0.008833]. Token identity remains unresolved. Only blocking direct feedback while allowing ordinary source learning met the joint rule.
 - **Eight fits, second panel.** Blocking fell from 8/8 to 4/8 wins over ungated and failed both bounds. Live beat blocked in 7/8 starts on each panel. The paired mean advantage was uncertain in both.
@@ -87,7 +87,7 @@ The **connection** lets deeper layers reuse information from the first layer whe
 
 ## 13 December 2026 · Does the shortcut change the next predicted token?
 
-[Design](../paper/CHOICE_DESIGN.md) · [Time comparison](../paper/CHOICE_TIME.md) · [Results and controls](../paper/CHOICE_RESULTS.md) · [Full tables](../paper/CHOICE_TABLES.md)
+[Design](../paper/archive_probes/CHOICE_DESIGN.md) · [Time comparison](../paper/archive_probes/CHOICE_TIME.md) · [Results and controls](../paper/archive_probes/CHOICE_RESULTS.md) · [Full tables](../paper/archive_probes/CHOICE_TABLES.md)
 
 - **36 local evaluations of archived 68M models.** On 180 filtered windows, the extra accuracy drop after deleting the shortcut with direct feedback was 3.47 points [2.98, 3.99]. The intact advantage was 0.39 points. Most of the excess came from losing additional correct predictions. Conditional probability on unchanged wrong answers fell in both models.
 - **Failed growth prediction.** On 91 other windows the extra drop was 3.16 points at 40M and 3.82 at 200M training tokens. Growth was uncertain at +0.66 [−0.08, +1.40]. Seed 137 barely changed. Repeated checkpoints are correlated.
@@ -95,7 +95,7 @@ The **connection** lets deeper layers reuse information from the first layer whe
 
 ## 13 December 2026 · Can we choose which recipient relies on the shortcut?
 
-[Primary design](../paper/STEER_DESIGN.md) · [Matched-access control](../paper/STEER_CONTROL.md) · [Follow-up](../paper/STEER_REPEAT.md) · [Results and bounds](../paper/STEER_RESULTS.md)
+[Primary design](../paper/archive_probes/STEER_DESIGN.md) · [Matched-access control](../paper/archive_probes/STEER_CONTROL.md) · [Follow-up](../paper/archive_probes/STEER_REPEAT.md) · [Results and bounds](../paper/archive_probes/STEER_RESULTS.md)
 
 - **48 small-model fits on eight new starts.** Selective feedback did not reliably move dependence in both directions. Penalizing the opposite gate reversed which site mattered more, but both upper quality bounds exceeded 0.010 bpb. The favored site did not reliably gain influence versus full feedback.
 - **24 additional fits on eight other starts.** Both penalty shifts repeated on 8/8. Only favoring early met 0.010 on the second panel. Under matched access neither site showed selective adaptation on either panel. Favoring late reduced the relative removal penalty without clear absolute improvement after removing both connections.
@@ -103,7 +103,7 @@ The **connection** lets deeper layers reuse information from the first layer whe
 
 ## 13 December 2026 · Teaching the surviving connection
 
-[Design](../paper/REPAIR_DESIGN.md) · [Specificity check](../paper/REPAIR_SPECIFICITY.md) · [Ordinary adaptation control](../paper/REPAIR_PRACTICE.md) · [Results](../paper/REPAIR_RESULTS.md) · [Tables](../paper/REPAIR_TABLES.md)
+[Design](../paper/archive_probes/REPAIR_DESIGN.md) · [Specificity check](../paper/archive_probes/REPAIR_SPECIFICITY.md) · [Ordinary adaptation control](../paper/archive_probes/REPAIR_PRACTICE.md) · [Results](../paper/archive_probes/REPAIR_RESULTS.md) · [Tables](../paper/archive_probes/REPAIR_TABLES.md)
 
 - **Sixteen small teachers.** Eight replays exactly matched the steering archive and eight used new starts. Each supplied six repairs. The ordinary adaptation control replayed the same 16 teachers and added two fits each. In total 160 logged fits, 16 underlying teachers, two previously used evaluation panels and no cloud spend.
 - **Prediction and imitation separated.** On each teacher in both directions, imitating the original model reduced divergence, while the same adapter trained on true labels predicted held-out bytes better than imitation. Only one of four group and site combinations passed the partial repair rule. None supported full replacement.
@@ -112,7 +112,7 @@ The **connection** lets deeper layers reuse information from the first layer whe
 
 ## 13 December 2026 · Does training longer change recovery?
 
-[Recorded comparison](../paper/REPAIR_AGE_DESIGN.md) · [Results](../paper/REPAIR_AGE_RESULTS.md) · [Domain, site and start effects](../paper/REPAIR_AGE_TABLES.md) · [Manuscript, p. 19](../output/pdf/feedback_and_value_reuse_expanded.pdf)
+[Recorded comparison](../paper/archive_probes/REPAIR_AGE_DESIGN.md) · [Results](../paper/archive_probes/REPAIR_AGE_RESULTS.md) · [Domain, site and start effects](../paper/archive_probes/REPAIR_AGE_TABLES.md) · [Manuscript, p. 19](../output/pdf/feedback_and_value_reuse_expanded.pdf)
 
 - **Eight continued trajectories and 48 adapter fits.** All reproduced the original step-240 teachers, then continued to 960 steps. We averaged both sites within each start. The teachers, evaluation windows and first 64 adaptation batches are shared with the earlier second group. No cloud spend.
 - **Primary test.** Ordinary gains showed no clear decline as the models improved. Removing one input raised average loss by 0.01214 bits per byte at step 240 and by 0.02948 at step 960, a factor of 2.43.
@@ -121,7 +121,7 @@ The **connection** lets deeper layers reuse information from the first layer whe
 
 ## 13 December 2026 · Does replaying recent examples improve repair?
 
-[Design](../paper/REPLAY_DESIGN.md) · [Results and controls](../paper/REPLAY_RESULTS.md) · [Tables](../paper/REPLAY_TABLES.md) · [Paper, pp. 20–21](../output/pdf/feedback_and_value_reuse_expanded.pdf)
+[Design](../paper/archive_probes/REPLAY_DESIGN.md) · [Results and controls](../paper/archive_probes/REPLAY_RESULTS.md) · [Tables](../paper/archive_probes/REPLAY_TABLES.md) · [Paper, pp. 20–21](../output/pdf/feedback_and_value_reuse_expanded.pdf)
 
 - **96 matrix fits and 16 frozen checks on eight saved trajectories.** Same evaluation panel and earlier first-block results. Every new fit replayed 64 already-seen batches on one of two saved checkpoints. No new teachers, evaluation panels or cloud charges.
 - **Main test.** At step 960, all eight models recovered less with the last 64 batches than with the first 64. The mean loss saving fell by 0.00128 bits per byte, about 10% of the original repair gain.

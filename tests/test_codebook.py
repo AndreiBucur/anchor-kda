@@ -2,9 +2,9 @@
 
 import torch
 
-from paper.codebook_probe import factory, table_for
-from paper.local_probe import simplify
-from paper.reuse_probe import intervene, make, predict
+from paper.archive_probes.codebook_probe import factory, table_for
+from paper.archive_probes.local_probe import simplify
+from paper.archive_probes.reuse_probe import intervene, make, predict
 
 X = torch.arange(258).view(2, 129) % 256
 
@@ -66,8 +66,8 @@ def test_blocking_changes_gradient_only():
 def test_saved_comparisons():
     import json
 
-    from paper.codebook_results import summarize
-    from paper.reuse_probe import HERE
+    from paper.archive_probes.codebook_results import summarize
+    from paper.archive_probes.reuse_probe import HERE
 
     for second, filename in enumerate(("codebook_summary.json", "codebook_check.json")):
         recorded = json.loads((HERE / filename).read_text())

@@ -24,7 +24,7 @@ TRAIN = PILOT / "data/train.bin"
 
 
 def preflight(archive):
-    from paper.route_data import panel
+    from paper.archive_probes.route_data import panel
 
     manifest = json.loads(Path("paper/route_manifest.json").read_text())
     sha = digest(TRAIN)

@@ -2,7 +2,7 @@ import pytest
 import torch
 from torch.nn import functional as F
 
-from paper.transfer_probe import Probe
+from paper.archive_probes.transfer_probe import Probe
 
 
 @pytest.mark.parametrize("family", ["transformer", "gdn"])
@@ -58,7 +58,7 @@ def test_causality_and_same_forward_switches(family):
 @pytest.mark.parametrize("muon", [False, True])
 def test_unmodified_fork_reproduces_continuation(monkeypatch, muon):
     """Check that the branch point preserves optimizer history including Muon buffers."""
-    from paper import transfer_probe as probe
+    from paper.archive_probes import transfer_probe as probe
     monkeypatch.setattr(probe, "FORK", 2)
     torch.manual_seed(19)
     batches = torch.randint(0, 256, (5, 2, 33))
@@ -71,7 +71,7 @@ def test_unmodified_fork_reproduces_continuation(monkeypatch, muon):
 
 
 def test_paired_score_sign_and_scope():
-    from paper.transfer_results import contrast, SEEDS
+    from paper.archive_probes.transfer_results import contrast, SEEDS
     runs = {f"gdn_{s}": {"base": {"final": 4.0}, "signed": {"final": x}}
             for s, x in zip(SEEDS, (3.5, 4.0, 4.25), strict=True)}
     assert contrast({"runs": runs}, "gdn", "signed", "base") == [0.5, 0.0, -0.25]

@@ -24,7 +24,7 @@ import tiktoken
 import torch
 import torch.nn.functional as F
 
-from paper.route_audit import scan as scan_exact_129
+from paper.archive_probes.route_audit import scan as scan_exact_129
 from paper.swla_niah import forward_swla_mla
 
 EOT_ID = 50256

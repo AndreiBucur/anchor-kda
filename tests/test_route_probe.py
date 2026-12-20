@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from paper.route_probe import combine,intervene,matched_edits,HERE
-from paper.route_audit import scan
-from paper.route_results import paired,clip_results,route_results
+from paper.archive_probes.route_probe import combine,intervene,matched_edits,HERE
+from paper.archive_probes.route_audit import scan
+from paper.archive_probes.route_results import paired,clip_results,route_results
 
 
 class TestRoute(unittest.TestCase):
@@ -88,7 +88,7 @@ class TestRoute(unittest.TestCase):
 
 class TestMatchedStarts(unittest.TestCase):
     def test_initial_logits(self):
-        from paper.clip_probe import model_for,ARMS,SEEDS,model_hash
+        from paper.archive_probes.clip_probe import model_for,ARMS,SEEDS,model_hash
         x=torch.arange(256).view(2,128)
         with torch.no_grad():
             for seed in SEEDS:

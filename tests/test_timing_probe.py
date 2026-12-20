@@ -2,7 +2,7 @@ import copy
 import pytest
 import torch
 
-from paper.timing_probe import (aligned, mode, run_arm, TimingProbe, FULL, LATE)
+from paper.archive_probes.timing_probe import (aligned, mode, run_arm, TimingProbe, FULL, LATE)
 
 
 @pytest.mark.parametrize("extra,active", [([1.,2.], True), ([-3.,2.], False), ([0.,3.], False)])
@@ -54,7 +54,7 @@ def test_replay_and_branch_state():
 
 
 def test_paired_estimate_is_positive_for_reduced_loss():
-    from paper.timing_results import contrast
+    from paper.archive_probes.timing_results import contrast
     def score(x):
         return {"domains":{"code":x+.25,"eng":x-.25},"final":x}
     runs = {i:{"a":score(i), "b":score(i+d)} for i,d in enumerate([1.,2.,3.,4.,5.,6.])}
@@ -69,7 +69,7 @@ def test_paired_estimate_is_positive_for_reduced_loss():
 
 
 def test_audit_catches_changed_scores_and_tail(monkeypatch):
-    from paper import timing_results as results
+    from paper.archive_probes import timing_results as results
     monkeypatch.setattr(results, "SEEDS", (71,))
     monkeypatch.setattr(results, "N", 1)
     group = {}

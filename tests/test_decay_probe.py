@@ -3,9 +3,9 @@ import pytest
 import torch
 from torch.nn.functional import normalize
 
-from paper.decay_probe import DecayProbe, log_decay, D, H
-from paper.transfer_probe import model_hash
-from paper.timing_probe import run_arm
+from paper.archive_probes.decay_probe import DecayProbe, log_decay, D, H
+from paper.archive_probes.transfer_probe import model_hash
+from paper.archive_probes.timing_probe import run_arm
 
 
 def test_identical_weights_and_geometric_mean():
@@ -66,7 +66,7 @@ def test_branch_replay(kind):
 
 
 def test_interaction_uses_paired_effects():
-    from paper.decay_results import interaction
+    from paper.archive_probes.decay_results import interaction
     scalar = {"seeds":[1.,3.,5.,4.,8.,6.],"code":5.,"eng":4.}
     channel = {"seeds":[2.,4.,6.,5.,9.,7.],"code":7.,"eng":4.}
     result = interaction(scalar,channel)

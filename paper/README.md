@@ -92,9 +92,9 @@ The earlier within-block shuffle could use future gate values. We removed it. Th
 
 ## Follow-up experiments on training feedback
 
-The [lab timeline](../lab/TIMELINE.md) collects positive and negative results. The [matched decay comparison](DECAY_RESULTS.md) tests whether a shared or channel-specific forgetting rate changes the effect of restoring feedback.
+The [lab timeline](../lab/TIMELINE.md) collects positive and negative results. The [matched decay comparison](archive_probes/DECAY_RESULTS.md) tests whether a shared or channel-specific forgetting rate changes the effect of restoring feedback.
 
-The [prior-work review](FEEDBACK_PRIOR_WORK.md) distinguishes established value reuse from the training question. The [200M KDA study](RESULTS_200M.md) isolates the direct gradient through the reused value. The [small-model screen](TRANSFER_RESULTS.md) tests transfer to two architectures. The [timing experiment](TIMING_RESULTS.md) tests early, late and adaptive feedback on six new seeds. These are separate follow-ups to the technical report.
+The [prior-work review](FEEDBACK_PRIOR_WORK.md) distinguishes established value reuse from the training question. The [200M KDA study](RESULTS_200M.md) isolates the direct gradient through the reused value. The [small-model screen](archive_probes/TRANSFER_RESULTS.md) tests transfer to two architectures. The [timing experiment](archive_probes/TIMING_RESULTS.md) tests early, late and adaptive feedback on six new seeds. These are separate follow-ups to the technical report.
 
 ## Reproducing Tables & Figures
 ```bash
@@ -121,31 +121,31 @@ python3 paper/verify_tables.py --require-checkpoints
 
 ## Archived Companion Studies (Value Reuse, Steering, Repair & Replay)
 
-[Learning to rely on an early value in a recurrent language model](../output/pdf/feedback_and_value_reuse.pdf) is a companion draft. The [study record](ROUTE_RESULTS.md) and [supplementary tables](ROUTE_TABLES.md) cover training feedback, deletion at inference, equal-distance edits, clipping and training-archive overlap.
+[Learning to rely on an early value in a recurrent language model](../output/pdf/feedback_and_value_reuse.pdf) is a companion draft. The [study record](archive_probes/ROUTE_RESULTS.md) and [supplementary tables](archive_probes/ROUTE_TABLES.md) cover training feedback, deletion at inference, equal-distance edits, clipping and training-archive overlap.
 
-[Expanded 22-page draft](../output/pdf/feedback_and_value_reuse_expanded.pdf) · [Study record](REUSE_RESULTS.md) · [Supplementary tables](REUSE_TABLES.md). The follow-up measures which layers and local tokens drive the earlier result, tests reliance on eight new small KDA hybrid pairs and evaluates two strategies for weakening the shortcut. A current-token-only training test passed its quality criteria on both small-model panels. The third 68M pair for this archived companion draft remains separate from the 3-seed main KDA study above. Build the optional offline review zip locally with `python3 paper/reviewer_package.py`.
+[Expanded 22-page draft](../output/pdf/feedback_and_value_reuse_expanded.pdf) · [Study record](archive_probes/REUSE_RESULTS.md) · [Supplementary tables](archive_probes/REUSE_TABLES.md). The follow-up measures which layers and local tokens drive the earlier result, tests reliance on eight new small KDA hybrid pairs and evaluates two strategies for weakening the shortcut. A current-token-only training test passed its quality criteria on both small-model panels. The third 68M pair for this archived companion draft remains separate from the 3-seed main KDA study above. Build the optional offline review zip locally with `python3 paper/archive_probes/reviewer_package.py`.
 
-[Fixed token controls](CODEBOOK_RESULTS.md) add 32 matched fits. Frozen token codes showed no clear advantage over one fixed vector. Blocking direct feedback passed the first panel's quality rule and failed on the second. The live shortcut showed more consistent sensitivity to removal across both panels.
+[Fixed token controls](archive_probes/CODEBOOK_RESULTS.md) add 32 matched fits. Frozen token codes showed no clear advantage over one fixed vector. Blocking direct feedback passed the first panel's quality rule and failed on the second. The live shortcut showed more consistent sensitivity to removal across both panels.
 
-[Prediction changes and curvature](CHOICE_RESULTS.md) · [Supplementary tables](CHOICE_TABLES.md). Pages 11–12 report a 3.47 percentage point extra accuracy drop after deleting the shared value under full feedback. The intact advantage was 0.39 points. A separate test found no clear growth of this difference in deletion sensitivity between 40M and 200M training tokens.
+[Prediction changes and curvature](archive_probes/CHOICE_RESULTS.md) · [Supplementary tables](archive_probes/CHOICE_TABLES.md). Pages 11–12 report a 3.47 percentage point extra accuracy drop after deleting the shared value under full feedback. The intact advantage was 0.39 points. A separate test found no clear growth of this difference in deletion sensitivity between 40M and 200M training tokens.
 
-[Controlling reliance](STEER_RESULTS.md) · [Paired tables](STEER_TABLES.md). Pages 13–15 cover 72 small-model fits across 16 new starts. The gate penalty reversed the preferred site on two panels, with no reliable selective adaptation or preservation of quality in both directions.
+[Controlling reliance](archive_probes/STEER_RESULTS.md) · [Paired tables](archive_probes/STEER_TABLES.md). Pages 13–15 cover 72 small-model fits across 16 new starts. The gate penalty reversed the preferred site on two panels, with no reliable selective adaptation or preservation of quality in both directions.
 
 ### Frozen model repair
 
-[Results](REPAIR_RESULTS.md) · [Full tables](REPAIR_TABLES.md) · [Matched training control](REPAIR_PRACTICE.md) · [Paper, pp. 16–18](../output/pdf/feedback_and_value_reuse_expanded.pdf)
+[Results](archive_probes/REPAIR_RESULTS.md) · [Full tables](archive_probes/REPAIR_TABLES.md) · [Matched training control](archive_probes/REPAIR_PRACTICE.md) · [Paper, pp. 16–18](../output/pdf/feedback_and_value_reuse_expanded.pdf)
 
 On 16 small recurrent hybrids we removed one of two shared inputs and updated only the survivor. The adapter trained on true labels beat imitation on held-out loss for every teacher in both directions. No setting demonstrated full replacement. The follow-up measures how much of the gain is available from the same training with both inputs present.
 
 ### Does training longer change recovery?
 
-[Study](REPAIR_AGE_RESULTS.md) · [Tables](REPAIR_AGE_TABLES.md) · [Manuscript, p. 19](../output/pdf/feedback_and_value_reuse_expanded.pdf)
+[Study](archive_probes/REPAIR_AGE_RESULTS.md) · [Tables](archive_probes/REPAIR_AGE_TABLES.md) · [Manuscript, p. 19](../output/pdf/feedback_and_value_reuse_expanded.pdf)
 
 We continued the same eight models from 240 to 960 updates and repeated the three matrix comparisons. Ordinary gains showed no clear decline as the models improved. Removing one input raised average loss by 0.01214 bits per byte at step 240 and by 0.02948 at step 960, a factor of 2.43. At step 960, practicing with the input missing saved an extra 0.00293 bits per byte. After restoration it trailed ordinary training by 0.00103. Label repair still left a gap of 0.01663 to the intact teacher.
 
 ### Does the choice of replay examples matter?
 
-[Results](REPLAY_RESULTS.md) · [Tables](REPLAY_TABLES.md) · [Paper, pp. 20–21](../output/pdf/feedback_and_value_reuse_expanded.pdf)
+[Results](archive_probes/REPLAY_RESULTS.md) · [Tables](archive_probes/REPLAY_TABLES.md) · [Paper, pp. 20–21](../output/pdf/feedback_and_value_reuse_expanded.pdf)
 
 At step 960, all eight models recovered less with the last 64 batches than with the first 64. The mean loss saving fell by 0.00128 bits per byte, about 10% of the original repair gain. Ordinary training also lost ground. With the texts fixed across checkpoints, the change in relative repair benefit was close to zero and its interval included both signs.
 

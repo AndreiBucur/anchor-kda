@@ -14,3 +14,4 @@ rung2_gpu/runs
 rung2_gpu/*_launch.log
 paper/*.tar.gz
 output/*.zip
+local_notes/

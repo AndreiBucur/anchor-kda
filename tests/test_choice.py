@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 import torch
 
-from paper.choice_probe import GROUPS, statistics
-from paper.choice_results import criterion, derive, summarize
-from paper.route_probe import HERE
+from paper.archive_probes.choice_probe import GROUPS, statistics
+from paper.archive_probes.choice_results import criterion, derive, summarize
+from paper.archive_probes.route_probe import HERE
 
 
 def test_partition_and_confidence():

@@ -4,8 +4,8 @@ import unittest
 import numpy as np
 import torch
 
-from paper.depth_probe import CUTS, cut
-from paper.reuse_probe import (
+from paper.archive_probes.depth_probe import CUTS, cut
+from paper.archive_probes.reuse_probe import (
     ARMS,
     HERE,
     SEEDS,
@@ -15,7 +15,7 @@ from paper.reuse_probe import (
     predict,
     schedule,
 )
-from paper.reuse_results import (
+from paper.archive_probes.reuse_results import (
     compare,
     depth_results,
     interaction,
@@ -86,7 +86,7 @@ class ReuseTest(unittest.TestCase):
         self.assertFalse(result["decisions"]["resilience"])
 
     def test_source_has_no_future_input(self):
-        from paper.taps_probe import equalize, rebuild
+        from paper.archive_probes.taps_probe import equalize, rebuild
 
         m, _ = make("signed", SEEDS[0])
         b = m.blocks[0]
@@ -112,7 +112,7 @@ class ReuseTest(unittest.TestCase):
             self.assertTrue(torch.equal(d[:, :, 0], s[:, :, 0]))
 
     def test_artifacts(self):
-        if not (HERE.parent / "rung2_gpu/runs/hold200/code.json").is_file():
+        if not (HERE.resolve().parents[1] / "rung2_gpu/runs/hold200/code.json").is_file():
             self.skipTest("requires local training cache under rung2_gpu/runs/")
         s = json.loads((HERE / "reuse_summary.json").read_text())
         self.assertEqual(training(), s["training"])
@@ -122,7 +122,7 @@ class ReuseTest(unittest.TestCase):
 
 class TestSteady(unittest.TestCase):
     def test_seed_and_document_separation(self):
-        from paper import steady_probe as study
+        from paper.archive_probes import steady_probe as study
 
         self.assertFalse(set(study.SEEDS) & set(SEEDS))
         self.assertEqual(len(set(study.SEEDS)), 8)
@@ -132,7 +132,7 @@ class TestSteady(unittest.TestCase):
             self.assertFalse(set(prior) & set(manifest["clip_" + d]["ids"]))
 
     def test_confirmation(self):
-        from paper.steady_results import confirm
+        from paper.archive_probes.steady_results import confirm
 
         s = json.loads((HERE / "steady_summary.json").read_text())
         self.assertEqual(s, confirm())
@@ -143,8 +143,8 @@ class TestSteady(unittest.TestCase):
 
 class TestLocalSource(unittest.TestCase):
     def test_exact_source_and_derivatives(self):
-        from paper.local_probe import simplify
-        from paper.taps_probe import rebuild
+        from paper.archive_probes.local_probe import simplify
+        from paper.archive_probes.taps_probe import rebuild
 
         m, _ = make("signed", SEEDS[0])
         b = m.blocks[0]
@@ -164,7 +164,7 @@ class TestLocalSource(unittest.TestCase):
         self.assertFalse(b.qkv_proj._forward_hooks)
 
     def test_gate_removal(self):
-        from paper.local_probe import simplify
+        from paper.archive_probes.local_probe import simplify
 
         m, _ = make("signed", SEEDS[0])
         with torch.no_grad():
@@ -178,14 +178,14 @@ class TestLocalSource(unittest.TestCase):
             self.assertEqual(sum(p.numel() for p in m.parameters()), 520216)
 
     def test_archived_local(self):
-        from paper.local_results import summarize
+        from paper.archive_probes.local_results import summarize
 
         self.assertEqual(
             summarize(), json.loads((HERE / "local_summary.json").read_text())
         )
 
     def test_second_local(self):
-        from paper.local_results import summarize
+        from paper.archive_probes.local_results import summarize
 
         self.assertEqual(
             summarize(True), json.loads((HERE / "current_summary.json").read_text())

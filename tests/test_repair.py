@@ -6,11 +6,11 @@ import json
 import pytest
 import torch
 
-from paper.depth_probe import cut
-from paper.repair_probe import METHODS, SITE, adapt, divergence, score
-from paper.repair_results import decision, summarize
-from paper.reuse_probe import HERE, make, predict
-from paper.steer_probe import recipients
+from paper.archive_probes.depth_probe import cut
+from paper.archive_probes.repair_probe import METHODS, SITE, adapt, divergence, score
+from paper.archive_probes.repair_results import decision, summarize
+from paper.archive_probes.reuse_probe import HERE, make, predict
+from paper.archive_probes.steer_probe import recipients
 
 X = torch.arange(258).view(2, 129) % 256
 
@@ -73,7 +73,7 @@ def test_matching_teacher_alone_does_not_pass():
 
 
 @pytest.mark.skipif(
-    not (HERE.parent / "rung2_gpu/runs/pilot40/data/train.bin").is_file(),
+    not (HERE.resolve().parents[1] / "rung2_gpu/runs/pilot40/data/train.bin").is_file(),
     reason="requires local training cache under rung2_gpu/runs/",
 )
 @pytest.mark.parametrize("repeat", [False, True])
@@ -102,7 +102,7 @@ def test_archived_repair(repeat):
 def test_specificity_excludes_general_gain_and_artificial_reversal():
     import numpy as np
 
-    from paper.repair_results import specific
+    from paper.archive_probes.repair_results import specific
 
     saving = np.full((8, 2), 0.004)
     assert not specific(saving, saving)["passes"]
@@ -117,10 +117,10 @@ def test_intact_control_training_has_both_inputs(site):
 
     from torch.nn.functional import cross_entropy
 
-    from paper.repair_probe import fit
+    from paper.archive_probes.repair_probe import fit
 
     t = teacher()
-    with patch("paper.repair_probe.STEPS_REPAIR", 1):
+    with patch("paper.archive_probes.repair_probe.STEPS_REPAIR", 1):
         m, a = fit(t, [X], [None], site, "labels", intact=True)
         other, b = fit(t, [X], [None], site, "labels")
     assert a[0] == cross_entropy(predict(t, X).flatten(0, 1), X[:, 1:].flatten()).item()
@@ -130,7 +130,7 @@ def test_intact_control_training_has_both_inputs(site):
 
 @pytest.mark.parametrize("repeat", [False, True])
 def test_archived_practice(repeat):
-    from paper.repair_practice import summarize as practice
+    from paper.archive_probes.repair_practice import summarize as practice
 
     prefix = "repair_new" if repeat else "repair"
     saved = json.loads((HERE / (prefix + "_practice.json")).read_text())

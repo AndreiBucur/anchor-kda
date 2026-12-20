@@ -5,9 +5,9 @@ import json
 import pytest
 import torch
 
-from paper.depth_probe import cut
-from paper.reuse_probe import HERE, make, predict
-from paper.steer_probe import (
+from paper.archive_probes.depth_probe import cut
+from paper.archive_probes.reuse_probe import HERE, make, predict
+from paper.archive_probes.steer_probe import (
     ARMS,
     COST,
     SEEDS,
@@ -93,12 +93,12 @@ def test_removing_each_input_is_distinct_and_causal():
 
 
 @pytest.mark.skipif(
-    not (HERE.parent / "rung2_gpu/runs/pilot40/data/train.bin").is_file(),
+    not (HERE.resolve().parents[1] / "rung2_gpu/runs/pilot40/data/train.bin").is_file(),
     reason="requires local training cache under rung2_gpu/runs/",
 )
 @pytest.mark.parametrize("repeat", [False, True])
 def test_recorded_decisions(repeat):
-    from paper.steer_results import summarize
+    from paper.archive_probes.steer_results import summarize
 
     r = summarize(repeat)
     saved = json.loads(
@@ -118,7 +118,7 @@ def test_recorded_decisions(repeat):
 def test_suppression_is_distinct_from_redistribution():
     import numpy as np
 
-    from paper.steer_results import compare
+    from paper.archive_probes.steer_results import compare
 
     def fake(e, l, both, intact):
         def repeat(x):
@@ -151,7 +151,7 @@ def test_suppression_is_distinct_from_redistribution():
 def test_restricted_control_subtracts_shared_improvement():
     import numpy as np
 
-    from paper.steer_results import restricted_control
+    from paper.archive_probes.steer_results import restricted_control
 
     def fake(loss):
         return {name: np.full((8, 2), loss) for name in ("early", "late", "both")}

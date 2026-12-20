@@ -6,7 +6,8 @@ import math
 from pathlib import Path
 from statistics import mean, stdev
 
-ROOT = Path(__file__).resolve().parent
+_HERE = Path(__file__).resolve().parent
+ROOT = _HERE / "archive_probes" if (_HERE / "archive_probes").is_dir() else _HERE
 
 
 def read(name):

@@ -168,9 +168,9 @@ def summarize_tier_a_clean(tier_a: dict[str, Any], code_hits: list[int], eng_hit
 
 
 def rebuild() -> dict[str, Any]:
-    from paper.route_audit import scan
+    from paper.archive_probes.route_audit import scan
 
-    route_manifest = json.loads((PAPER / "route_manifest.json").read_text(encoding="utf-8"))
+    route_manifest = json.loads((PAPER / "archive_probes" / "route_manifest.json").read_text(encoding="utf-8"))
     tier_a = json.loads((PAPER / "tier_a_results.json").read_text(encoding="utf-8"))
     optb = json.loads((PAPER / "option_b_results.json").read_text(encoding="utf-8"))
 
@@ -319,7 +319,7 @@ def rebuild() -> dict[str, Any]:
 def verify(report_path: Path = OUT_PATH) -> dict[str, Any]:
     """Verify paper/overlap_audit.json against committed JSONs (no train.bin required)."""
     report = json.loads(report_path.read_text(encoding="utf-8"))
-    route_manifest = json.loads((PAPER / "route_manifest.json").read_text(encoding="utf-8"))
+    route_manifest = json.loads((PAPER / "archive_probes" / "route_manifest.json").read_text(encoding="utf-8"))
     tier_a = json.loads((PAPER / "tier_a_results.json").read_text(encoding="utf-8"))
     optb = json.loads((PAPER / "option_b_results.json").read_text(encoding="utf-8"))
 
