@@ -189,6 +189,15 @@ The signed-only 1K loss reduction is 1.53% across three pairs and 1.56% after ex
 
 The trained CPU GDN stress test fell from 70 greedy disagreements out of 192 at chunk size 64 to zero. The first MPS attempt was stopped under memory pressure. The synchronized replay produced finite, nonzero outputs across 252 steps. The old peak-memory comparison is withdrawn pending comparable CUDA measurements. No paid compute or new training.
 
+## 20 December 2026 · Level 1 Colab L4 closure (4.82 CU, independently audited)
+
+[Unconfounded CUDA decode v2](../paper/decode_bench_cuda_v2.json) · [0%-overlap 16K + fixed >1K foreign control](../paper/clean_validation_16k.json) · [3-seed 200M SWLA NIAH](../paper/swla_niah_200m_signed.json)
+
+All three open holes in the AnchorKDA preprint were closed on a Colab NVIDIA L4 (`4.82 CU` total) and independently audited by three adversarial subagents (`0` discrepancies):
+- **Decode v2 (432 trials, median CV 0.80%):** Unconfounded `steady_decode` peak allocated VRAM drops **63.2%** at 68M (`1,702.2 -> 626.8 MiB`) and **56.2%** at 164M (`3,071.1 -> 1,343.8 MiB`) under `fused_absorbed` at `B=16, 16K`, with `3.13x–4.93x` speedup and `95.4%–95.8%` timed `bf16` argmax parity (`100%` of mismatches on `<=0.25`-margin near-ties). Small-batch weight duplication (`+58.2/+170.9 MiB`) and one-time `cache_conversion` peak (`2,875.5 MiB`) are documented explicitly.
+- **0%-overlap validation-only 16K (`18` Python, `7` English) + fixed `>1K` foreign-prefix control (10 checkpoints):** All `40/40` cells show genuine `>1K` context usage (`foreign − real > 0`). All three 200M signed-only seeds beat baseline on 16K Python under fixed Log-$N$ (`-0.0344 [-0.0485, -0.0214]`). Crucially, exact 3-way decomposition proves signed/Anchor's 16K gain comes from 1K modeling + `>1K` drift resistance (`12/12` contrasts), NOT extra `>1K` semantic extraction.
+- **3-seed 200M signed-only SWLA NIAH (`B01–B06`, 270 cases/len):** Near-floor exact match (`<=4.8%`), dominated by single-seed variance. Adding training-free SWLA on top of `fixed_logn` consistently worsens signed-only NLL (`+0.49` to `+0.93` nats, `3/3` seeds worse at 4K & 16K; `0/270` vs `10/270` at 8K `p=0.002` and `5/270` at 16K `p=0.0625`), confirming that signed `v_0` gates conflict with unadapted zero-state window resets.
+
 ## Before running a new experiment
 
 1. Search this timeline, the [knowledge notes](knowledge.md), and the [ledger](ledger.jsonl) by model, hypothesis and intervention. Older scale studies are stored in the linked result files and may lack individual ledger entries. Ledger entries include diagnostics, branches and overhead. Their count is not a count of independent studies.
@@ -204,4 +213,4 @@ The trained CPU GDN stress test fell from 70 greedy disagreements out of 192 at 
 - **Should we repeat the training-only, delayed or gradient-agreement screens?** No unchanged repeat is indicated. The sign rule lost to blocking 6/6 in the timing study. Revisit only with a new mechanism, different regime or independent replication target.
 - **Can a general method be claimed?** The earlier KDA effect is credible within its experiment. A reproducible advantage across architectures and budgets remains open.
 
-<!-- ledger-through: revision_direct_gradient -->
+<!-- ledger-through: level1_swla_niah_200m_signed -->

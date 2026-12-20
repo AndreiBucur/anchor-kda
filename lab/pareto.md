@@ -1,6 +1,6 @@
 # NewArchitectureOfAI — Pareto Leaderboard
 
-_Auto-generated from `lab/ledger.jsonl` (1022 logged runs)._
+_Auto-generated from `lab/ledger.jsonl` (1025 logged runs)._
 
 | Rank | Tag | Model | Paradigm | Split | Overall | Coding | CompUse | Memory | Efficiency | Params | Lat(1024)/Lat(64) | State Growth |
 |---:|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -1055,3 +1055,6 @@ These evaluations use separate language-model metrics and have no Rung 0 rank.
 | `revision_mps_memory` | Apple M1 MPS | Stopped the unsynchronized trained FP16 replay under memory pressure. No result used. | [Results](../output/revision-b028f95/README.md) |
 | `revision_mps_sync` | Apple M1 MPS | Trained 164M FP16 replay with synchronization. All 252 eager and fused decode steps produced finite nonzero logits. | [Results](../output/revision-b028f95/mps.txt) |
 | `revision_direct_gradient` | Mac CPU | Compared direct and detached activation gradients with the chain rule and both norm and direction switches. | [Results](../tests/test_anchor_numerics.py) |
+| `level1_decode_bench_v2` | Colab NVIDIA L4 | Unconfounded bf16 decode benchmark (432 trials, 0.80% med CV): 56.2% (164M) and 63.2% (68M) steady-decode peak VRAM cut at B=16 16K with 4.69x-4.93x speedup and 95.4%-95.8% timed bf16 argmax parity. | [Results](../paper/decode_bench_cuda_v2.json) |
+| `level1_clean_validation_16k` | Colab NVIDIA L4 | Strictly 0%-overlap validation-only 16K single-doc + fixed >1K foreign-prefix control across 10 checkpoints: 40/40 real>foreign; 3-way decomposition shows Anchor/signed gain is 1K + >1K drift resistance, not extra >1K extraction. | [Results](../paper/clean_validation_16k.json) |
+| `level1_swla_niah_200m_signed` | Colab NVIDIA L4 | Direct 3-seed matched 200M signed-only SWLA+Log-N NIAH (B01-B06, 270 cases/len): near-floor <=4.8% exact match; training-free SWLA hurts signed NLL (+0.49 to +0.93 nats over fixed_logn, 3/3 seeds at 4K/16K). | [Results](../paper/swla_niah_200m_signed.json) |

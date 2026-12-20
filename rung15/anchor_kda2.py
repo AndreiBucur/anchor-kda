@@ -38,12 +38,47 @@ from rung15.models import _middle_hybrid_attn_indices
 from rung15.sota_2026_models import fast_chunkwise_kda
 
 
+def _unit_rms_norm(x: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+    """Parameter-free RMS normalization with FP32 variance stability and zero FP32 tensor copy on bf16/fp32."""
+    if x.dtype == torch.float16:
+        return F.rms_norm(x.float(), (x.size(-1),), eps=eps).to(x.dtype)
+    return F.rms_norm(x, (x.size(-1),), eps=eps)
+
+
+class _BlockWeightedSum(torch.autograd.Function):
+    """Memory-lean weighted sum over C block tensors without materializing [C, B, ..., D]."""
+
+    @staticmethod
+    def forward(ctx, weights: torch.Tensor, *cands: torch.Tensor) -> torch.Tensor:
+        # weights: [C, B, ...], cands: C tensors of [B, ..., D]
+        out = cands[0] * weights[0].unsqueeze(-1)
+        for i in range(1, len(cands)):
+            out.addcmul_(cands[i], weights[i].unsqueeze(-1))
+        ctx.save_for_backward(weights, *cands)
+        return out
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor):
+        saved = ctx.saved_tensors
+        weights = saved[0]
+        cands = saved[1:]
+        grad_w = torch.stack(
+            [(grad_out * c).sum(dim=-1, dtype=torch.float32).to(weights.dtype) for c in cands],
+            dim=0,
+        )
+        grad_cands = tuple(grad_out * weights[i].unsqueeze(-1) for i in range(len(cands)))
+        return (grad_w, *grad_cands)
+
+
 class BlockAttnResMixer(nn.Module):
     """Depth-wise softmax aggregation over completed blocks + active partial block.
 
     Implements Moonshot AI's Block AttnRes (arXiv:2603.15031):
         alpha_i = softmax_i(q^T RMSNorm(B_i)),   h_in = sum_i alpha_i B_i
-    with q initialized to zero. Softmax weights are accumulated in FP32 for stability.
+    with q initialized to zero. Uses the exact algebraic identity
+        q^T (gamma * rms_unit(B_i)) == (q * gamma)^T rms_unit(B_i)
+    with cached `rms_unit(B_i)` and zero-stack `_BlockWeightedSum` to eliminate
+    redundant RMSNorm passes and [C, B, L, D] activation copies.
     """
 
     def __init__(self, d_model: int):
@@ -55,16 +90,22 @@ class BlockAttnResMixer(nn.Module):
         self,
         blocks: list[torch.Tensor],
         partial: Optional[torch.Tensor],
+        *,
+        blocks_u: Optional[list[torch.Tensor]] = None,
+        partial_u: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         candidates = blocks if partial is None else [*blocks, partial]
         if len(candidates) == 1:
             return candidates[0]
-        # Stack along dim 0: [C, B, ..., D]
-        V = torch.stack(candidates, dim=0)
-        K = self.key_norm(V)
-        logits = torch.einsum("c...d,d->c...", K.float(), self.query.float())
-        weights = torch.softmax(logits, dim=0).to(V.dtype).unsqueeze(-1)
-        return (weights * V).sum(dim=0)
+        if blocks_u is not None:
+            norm_cands = blocks_u if partial is None else [*blocks_u, partial_u if partial_u is not None else _unit_rms_norm(partial)]
+        else:
+            norm_cands = [_unit_rms_norm(c) for c in candidates]
+        dtype = candidates[0].dtype
+        q_eff = (self.query.float() * self.key_norm.weight.float()).to(dtype)
+        logits = torch.stack([torch.matmul(u, q_eff) for u in norm_cands], dim=0)
+        weights = torch.softmax(logits.float(), dim=0).to(dtype)
+        return _BlockWeightedSum.apply(weights, *candidates)
 
 
 def _run_kda_segments(
@@ -674,7 +715,9 @@ class AnchorKDA2(BaseArchitecture):
 
         x = self.tok_emb(tokens)
         completed: list[torch.Tensor] = [x] if self.use_block_attnres else []
+        completed_u: list[torch.Tensor] = [_unit_rms_norm(x)] if self.use_block_attnres else []
         partial: Optional[torch.Tensor] = None
+        partial_u: Optional[torch.Tensor] = None
 
         ssr_spec = ssr_override if ssr_override is not None else self._sample_ssr_spec(L)
         pp_win = None if self.training else self.pp_swla_window
@@ -685,7 +728,7 @@ class AnchorKDA2(BaseArchitecture):
 
         for idx, (blk, bt, st) in enumerate(zip(self.blocks, self.block_types, state["layers"])):
             x_attn_in = (
-                (x if idx == 0 else self.attn_mixers[idx](completed, partial))
+                (x if idx == 0 else self.attn_mixers[idx](completed, partial, blocks_u=completed_u, partial_u=partial_u))
                 if self.use_block_attnres
                 else x
             )
@@ -702,17 +745,22 @@ class AnchorKDA2(BaseArchitecture):
 
             if self.use_block_attnres:
                 partial = delta_attn if partial is None else (partial + delta_attn)
-                x_ffn_in = self.ffn_mixers[idx](completed, partial)
+                partial_u = _unit_rms_norm(partial)
+                x_ffn_in = self.ffn_mixers[idx](completed, partial, blocks_u=completed_u, partial_u=partial_u)
                 delta_ffn = blk.ffn(x_ffn_in)
                 partial = partial + delta_ffn
                 if (idx + 1) % self.attnres_block_size == 0 or (idx + 1) == self.n_layers:
                     completed.append(partial)
+                    completed_u.append(_unit_rms_norm(partial))
                     partial = None
+                    partial_u = None
+                else:
+                    partial_u = _unit_rms_norm(partial)
             else:
                 x = x + delta_attn
                 x = x + blk.ffn(x)
 
-        x_out = self.final_mixer(completed, partial) if self.use_block_attnres else x
+        x_out = self.final_mixer(completed, partial, blocks_u=completed_u, partial_u=partial_u) if self.use_block_attnres else x
         logits = self.lm_head(self.norm_f(x_out))
         return logits, {"layers": new_layers, "pos": state["pos"] + L}, {"compute_steps": 1.0, "ssr_spec": ssr_spec}
 
@@ -735,7 +783,9 @@ class AnchorKDA2(BaseArchitecture):
         pos = int(state["pos"])
         x = self.tok_emb(token)
         completed: list[torch.Tensor] = [x] if self.use_block_attnres else []
+        completed_u: list[torch.Tensor] = [_unit_rms_norm(x)] if self.use_block_attnres else []
         partial: Optional[torch.Tensor] = None
+        partial_u: Optional[torch.Tensor] = None
 
         pp_win = None if self.training else self.pp_swla_window
         new_layers = []
@@ -744,7 +794,7 @@ class AnchorKDA2(BaseArchitecture):
 
         for idx, (blk, bt, st) in enumerate(zip(self.blocks, self.block_types, state["layers"])):
             x_attn_in = (
-                (x if idx == 0 else self.attn_mixers[idx](completed, partial))
+                (x if idx == 0 else self.attn_mixers[idx](completed, partial, blocks_u=completed_u, partial_u=partial_u))
                 if self.use_block_attnres
                 else x
             )
@@ -762,17 +812,22 @@ class AnchorKDA2(BaseArchitecture):
 
             if self.use_block_attnres:
                 partial = delta_attn if partial is None else (partial + delta_attn)
-                x_ffn_in = self.ffn_mixers[idx](completed, partial)
+                partial_u = _unit_rms_norm(partial)
+                x_ffn_in = self.ffn_mixers[idx](completed, partial, blocks_u=completed_u, partial_u=partial_u)
                 delta_ffn = blk.ffn(x_ffn_in)
                 partial = partial + delta_ffn
                 if (idx + 1) % self.attnres_block_size == 0 or (idx + 1) == self.n_layers:
                     completed.append(partial)
+                    completed_u.append(_unit_rms_norm(partial))
                     partial = None
+                    partial_u = None
+                else:
+                    partial_u = _unit_rms_norm(partial)
             else:
                 x = x + delta_attn
                 x = x + blk.ffn(x)
 
-        x_out = self.final_mixer(completed, partial) if self.use_block_attnres else x
+        x_out = self.final_mixer(completed, partial, blocks_u=completed_u, partial_u=partial_u) if self.use_block_attnres else x
         logits = self.lm_head(self.norm_f(x_out))
         return logits, {"layers": new_layers, "pos": pos + 1}, {"compute_steps": 1.0}
 
