@@ -611,7 +611,7 @@ In our eager 68M RTX~4090 evaluation (\S\ref{sec:limitations}), uncompiled 16-st
 We address both with a zero-retraining inference wrapper (\texttt{fast\_decode.py}, \texttt{FastKDADecoder}) applied symmetrically to frozen Kimi-KDA and AnchorKDA checkpoints without changing any weights:
 \begin{itemize}[leftmargin=1.5em,itemsep=1pt]
     \item \textbf{\texttt{fused\_0byte} (0 extra state bytes):} fuses all shared-input linear layers per KDA block (\texttt{qkv\_proj}, \texttt{gates\_proj\_\allowbreak a\_down}, \texttt{gates\_proj\_\allowbreak beta}, \texttt{g\_out}, and AnchorKDA's \texttt{gates\_proj\_\allowbreak v0}, which adds 8 rows on top of $2{,}184$ at 68M [$2{,}192$ total] with no extra kernel launch) and per MLA block. It also computes the Log-$N$ scalar ratio on CPU, replaces \texttt{torch.einsum} with batched \texttt{bmm} and contiguous rolling convolution buffers, and pre-allocates static $c_{\text{kv}}$ buffers.
-    \item \textbf{\texttt{fused\_absorbed} ($+H$ scalars/token):} because Kimi-KDA and AnchorKDA apply RMSNorm (\texttt{k\_norm}, weight $\gamma \in \mathbb{R}^{d_h}$) \emph{after} $W_{uk,h} \in \mathbb{R}^{d_h \times d_c}$ (where $d_c = d/2$ is latent width and $d_h = d/H$ is head width), standard linear MLA absorption does not apply directly. Writing row vectors $c_j \in \mathbb{R}^{1 \times d_c}$ and $q_h \in \mathbb{R}^{1 \times d_h}$, factoring out each past key's scalar inverse RMS $s_{h,j} = (\operatorname{mean}(u_{h,j}^2)+\varepsilon)^{-1/2}$ where $u_{h,j} = c_j W_{uk,h}^\top$ yields the exact identity
+    \item \textbf{\texttt{fused\_absorbed} ($+H$ scalars/token):} because Kimi-KDA and AnchorKDA apply RMSNorm (\texttt{k\_norm}, weight $\gamma \in \mathbb{R}^{d_h}$) \emph{after} $W_{uk,h} \in \mathbb{R}^{d_h \times d_c}$ (where $d_c = d/2$ is latent width and $d_h = d/H$ is head width), standard linear MLA absorption does not apply directly. As also derived independently for QK-Normed MLA by Han et al.\ \cite{han2026qknormmla}, writing row vectors $c_j \in \mathbb{R}^{1 \times d_c}$ and $q_h \in \mathbb{R}^{1 \times d_h}$ and factoring out each past key's scalar inverse RMS $s_{h,j} = (\operatorname{mean}(u_{h,j}^2)+\varepsilon)^{-1/2}$ where $u_{h,j} = c_j W_{uk,h}^\top$ yields the exact identity
     \begin{equation}
     \label{eq:absorb}
         \frac{1}{\sqrt{d_h}}\langle q_h, k_{h,j} \rangle
@@ -679,7 +679,7 @@ AI tools assisted with implementation, analysis, tests and editing. The reposito
 
 {\raggedright
 \small
-\begin{thebibliography}{29}
+\begin{thebibliography}{30}
 \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
 \bibitem{kimi2025linear}
 Kimi Team et al. \emph{Kimi Linear: An Expressive, Efficient Attention Architecture}. arXiv:2510.26692, 2025.
@@ -739,6 +739,8 @@ K.\ Sakaguchi, R.\ Le~Bras, C.\ Bhagavatula, and Y.\ Choi. \emph{WinoGrande: An 
 O.\ Roy and M.\ Vetterli. \emph{The Effective Rank: A Measure of Effective Dimensionality}. EUSIPCO, 2007.
 \bibitem{peng2024yarn}
 B.\ Peng, J.\ Quesnelle, H.\ Fan, and E.\ Shippole. \emph{YaRN: Efficient Context Window Extension of Large Language Models}. ICLR, 2024 (arXiv:2309.00071).
+\bibitem{han2026qknormmla}
+Y.\ Han, Y.\ Zhao, J.\ Zhou, L.\ Li, and R.\ Sun. \emph{QK-Normed MLA: QK Normalization Without Full Key Caching}. arXiv:2606.16310, June 2026.
 \end{thebibliography}
 }
 
