@@ -181,6 +181,14 @@ The **connection** lets deeper layers reuse information from the first layer whe
 
 The signed-only 1K loss gain survives exact filtering. The earlier overlap check missed 129-token matches between sampled offsets, including two prefixes in 39 single documents. The three 200M sampler replays matched the archived batch hashes. None of the 39 final target regions had such a match. English prefix 14 had one in two training seeds. The 164M code interval crosses zero. Across nine frozen checkpoints, within-head centering weakens the signed gate association. The six-arm rank correlation cannot establish mediation. The 25.5% serving claim requires a symmetric cache comparison. Trained MPS FP16 and CPU GDN fallback checks exposed numerical failures. Preserve the earlier records and qualify the claims before release. Local audit only, no paid jobs.
 
+## 20 December 2026 · Corrected paper and inference checks
+
+[Revised manuscript](../paper/anchor_kda.pdf) · [Replay and provenance](../output/revision-b028f95/README.md) · [Exhaustive masks](../paper/overlap_audit_exact.json)
+
+The signed-only 1K loss reduction is 1.53% across three pairs and 1.56% after excluding archive matches anywhere in a window. An independent chain-rule test checks both training switches. The revised 16K analysis separates prefix and target matches. A new validation-only pool has 18 Python and seven English documents with no 129-token hit in the reference archive. No scores were collected on that pool.
+
+The trained CPU GDN stress test fell from 70 greedy disagreements out of 192 at chunk size 64 to zero. The first MPS attempt was stopped under memory pressure. The synchronized replay produced finite, nonzero outputs across 252 steps. The old peak-memory comparison is withdrawn pending comparable CUDA measurements. No paid compute or new training.
+
 ## Before running a new experiment
 
 1. Search this timeline, the [knowledge notes](knowledge.md), and the [ledger](ledger.jsonl) by model, hypothesis and intervention. Older scale studies are stored in the linked result files and may lack individual ledger entries. Ledger entries include diagnostics, branches and overhead. Their count is not a count of independent studies.
@@ -196,4 +204,4 @@ The signed-only 1K loss gain survives exact filtering. The earlier overlap check
 - **Should we repeat the training-only, delayed or gradient-agreement screens?** No unchanged repeat is indicated. The sign rule lost to blocking 6/6 in the timing study. Revisit only with a new mechanism, different regime or independent replication target.
 - **Can a general method be claimed?** The earlier KDA effect is credible within its experiment. A reproducible advantage across architectures and budgets remains open.
 
-<!-- ledger-through: audit_6533737_heads -->
+<!-- ledger-through: revision_direct_gradient -->

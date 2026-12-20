@@ -1,6 +1,6 @@
 # NewArchitectureOfAI — Pareto Leaderboard
 
-_Auto-generated from `lab/ledger.jsonl` (1015 logged runs)._
+_Auto-generated from `lab/ledger.jsonl` (1022 logged runs)._
 
 | Rank | Tag | Model | Paradigm | Split | Overall | Coding | CompUse | Memory | Efficiency | Params | Lat(1024)/Lat(64) | State Growth |
 |---:|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -1048,3 +1048,10 @@ These evaluations use separate language-model metrics and have no Rung 0 rank.
 | `audit_6533737_replay` | Mac CPU | Replayed all three matched 200M batch streams and verified each digest | [Results](../output/audit-6533737/sampled.json) |
 | `audit_6533737_filtered` | Mac CPU | Eight arms on five masks with paired block intervals. Signed gain survives full-window exclusion | [Results](../output/audit-6533737/filtered.json) |
 | `audit_6533737_heads` | Mac CPU | Nine frozen checkpoints on 30 windows. Signed correlation changes from -0.155 to -0.052 after centering heads | [Results](../output/audit-6533737/heads.json) |
+| `revision_exact_overlap` | Mac CPU | Exhaustive archive scan reproduced byte-for-byte. Target matches affect 87 Python and two English holdout windows. | [Results](../paper/overlap_audit_exact.json) |
+| `revision_validation_pool` | Mac CPU | Two offline validation-only pool builds agreed on 18 Python and seven English sequences. No inference. | [Results](../output/revision-b028f95/validation_only.json) |
+| `revision_kernel_gradients` | Mac CPU | Direct recurrence comparisons at chunk widths 7, 16 and 64 after replacing the GDN triangular inverse. | [Results](../output/revision-b028f95/kernels.txt) |
+| `revision_gdn_cpu` | Mac CPU | Trained 68M GDN on three repeated-token sequences. Zero greedy disagreements at both chunk widths. | [Results](../output/revision-b028f95/cpu.txt) |
+| `revision_mps_memory` | Apple M1 MPS | Stopped the unsynchronized trained FP16 replay under memory pressure. No result used. | [Results](../output/revision-b028f95/README.md) |
+| `revision_mps_sync` | Apple M1 MPS | Trained 164M FP16 replay with synchronization. All 252 eager and fused decode steps produced finite nonzero logits. | [Results](../output/revision-b028f95/mps.txt) |
+| `revision_direct_gradient` | Mac CPU | Compared direct and detached activation gradients with the chain rule and both norm and direction switches. | [Results](../tests/test_anchor_numerics.py) |
