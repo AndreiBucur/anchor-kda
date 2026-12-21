@@ -38,10 +38,10 @@ A useful check follows from the KDA equation. At fixed queries, keys, decay and 
 The archived summaries can be rebuilt from the included JSON without loading model weights. Run these commands from the project root using the lab’s Python environment. The PDF generator uses ReportLab and the Mac’s Arial and Georgia fonts.
 
 ```sh
-python3 -m paper.route_results
-python3 -m paper.route_tables > paper/ROUTE_TABLES.md
+python3 -m paper.archive_probes.route_results
+python3 -m paper.archive_probes.route_tables > paper/archive_probes/ROUTE_TABLES.md
 python3 -m pytest -q tests/test_route_probe.py
-python3 -m paper.route_paper
+python3 -m paper.archive_probes.route_paper
 ```
 
 [Clipping run 0](clip_0.json) · [Clipping run 1](clip_1.json) · [Screen](route_screen.json) · [Confirmation](route_confirm.json) · [Equal-distance controls](route_distance.json) · [Summary](route_summary.json) · [Analysis](route_results.py)
@@ -49,13 +49,13 @@ python3 -m paper.route_paper
 For fresh execution, use a separate working copy with the verified pilot, hold200, timing and continuation200 caches in rung2_gpu/runs. Keep the archived JSON. Move the two clipping and three route result files out of the working copy before a full rerun because the probes resume completed work. Raw corpora and training checkpoints remain local. The upstream streams can change, so compare the newly collected panel hashes against the archived manifest. Stop if they differ.
 
 ```sh
-python3 -m paper.route_data code
-python3 -m paper.route_data eng
-python3 -m paper.route_audit
-python3 -m paper.clip_probe 0
-python3 -m paper.clip_probe 1
-python3 -m paper.route_probe screen
-python3 -m paper.route_probe confirm
-python3 -m paper.route_probe distance
-python3 -m paper.route_results
+python3 -m paper.archive_probes.route_data code
+python3 -m paper.archive_probes.route_data eng
+python3 -m paper.archive_probes.route_audit
+python3 -m paper.archive_probes.clip_probe 0
+python3 -m paper.archive_probes.clip_probe 1
+python3 -m paper.archive_probes.route_probe screen
+python3 -m paper.archive_probes.route_probe confirm
+python3 -m paper.archive_probes.route_probe distance
+python3 -m paper.archive_probes.route_results
 ```

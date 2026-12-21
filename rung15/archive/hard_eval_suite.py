@@ -40,7 +40,7 @@ import torch.nn.functional as F
 
 from bench.protocol import BaseArchitecture
 from rung1.bpe_tokenizer import FastByteBPE
-from rung15.gate_ab_real_agent import _get_verified_single_tokens
+from rung15.archive.gate_ab_real_agent import _get_verified_single_tokens
 from rung15.test_muon_ablation import MuonAdamW, _train_step_generic
 
 

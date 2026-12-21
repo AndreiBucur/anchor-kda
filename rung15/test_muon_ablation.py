@@ -26,11 +26,6 @@ import torch
 import torch.nn as nn
 
 from bench.protocol import ArchConfig, BaseArchitecture, masked_ce_loss
-from rung1.baselines_2026.transformer_nope_lora import create_model as mk_tf
-from rung1.bpe_tokenizer import FastByteBPE
-from rung1.test3_real_python import _bug_cases_to_tensors, _build_real_py_bug_cases, _eval_exec_bug_fixes
-from rung1.test6_mps_convergence import _eval_val_bpb, build_or_load_expanded_python_corpus
-from rung15.ablation_nexus42 import NEXUS42Hybrid
 
 
 def zeropower_via_newtonschulz5(G: torch.Tensor, steps: int = 5) -> torch.Tensor:
@@ -166,6 +161,16 @@ def _train_step_generic(model: BaseArchitecture, xb: torch.Tensor, yb: torch.Ten
 
 
 def run_muon_ablation(lm_steps: int = 1000, eval_every: int = 250, bug_steps: int = 220, seed: int = 42):
+    from rung1.baselines_2026.transformer_nope_lora import create_model as mk_tf
+    from rung1.bpe_tokenizer import FastByteBPE
+    from rung1.test3_real_python import (
+        _bug_cases_to_tensors,
+        _build_real_py_bug_cases,
+        _eval_exec_bug_fixes,
+    )
+    from rung1.test6_mps_convergence import _eval_val_bpb, build_or_load_expanded_python_corpus
+    from rung15.archive.ablation_nexus42 import NEXUS42Hybrid
+
     device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
     tok = FastByteBPE.train_or_load(4096)
     tr_stream, va_stream, bpt = build_or_load_expanded_python_corpus(tok)
@@ -302,7 +307,7 @@ def run_muon_ablation(lm_steps: int = 1000, eval_every: int = 250, bug_steps: in
                 f"bpb384={row['final_bpb_384']:.4f} | bpb1024={row['final_bpb_1024']:.4f} | "
                 f"BugFix={bug_pass:.3f} | wall={train_wall:.1f}s"
             )
-            Path("rung15/test_muon_ablation_results.json").write_text(json.dumps(results, indent=2) + "\n")
+            Path("rung15/archive/test_muon_ablation_results.json").write_text(json.dumps(results, indent=2) + "\n")
 
     return results
 

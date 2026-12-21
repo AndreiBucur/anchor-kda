@@ -27,8 +27,8 @@ from bench.protocol import ArchConfig
 from rung1.bpe_tokenizer import FastByteBPE
 from rung1.test6_mps_convergence import _eval_val_bpb, build_or_load_expanded_python_corpus
 from rung15.fast_ops import fast_chunkwise_deltanet
-from rung15.nexus5_lab.nexus5_fusion import NEXUS5Fusion
-from rung15.nexus5_lab.nexus5_kda import NEXUS5KDA
+from rung15.archive.nexus5_lab.nexus5_fusion import NEXUS5Fusion
+from rung15.archive.nexus5_lab.nexus5_kda import NEXUS5KDA
 from rung15.sota_2026_models import KimiKDAHybrid, fast_chunkwise_kda
 from rung15.test_muon_ablation import MuonAdamW, _train_step_generic
 

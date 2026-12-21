@@ -1,5 +1,6 @@
 """Small offline audit package. Include scores, protocols and a stdlib-only verifier."""
 
+import argparse
 import hashlib
 import subprocess
 import sys
@@ -8,7 +9,9 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 HERE = Path(__file__).resolve().parent
+PAPER = HERE.parent
 OUTPUT = HERE.parents[1] / "output"
+PARENT_DOCS = frozenset({"FEEDBACK_PRIOR_WORK"})
 SCORES = (
     "replay_content_0",
     "replay_content_1",
@@ -122,12 +125,19 @@ The package contains score arrays, inference and training metadata, hashed sourc
 """
 
 
-def build():
-    path = OUTPUT / "feedback_review.zip"
+def source_path(name: str) -> Path:
+    stem = Path(name).stem
+    if name == "verify_feedback.py" or (name.endswith(".md") and stem in PARENT_DOCS):
+        return PAPER / name
+    return HERE / name
+
+
+def build(out: Path | str | None = None) -> Path:
+    path = OUTPUT / "feedback_review.zip" if out is None else Path(out)
     payload = {
-        "verify_feedback.py": (HERE.parent / "verify_feedback.py").read_bytes(),
+        "verify_feedback.py": source_path("verify_feedback.py").read_bytes(),
         **{
-            name: (HERE / name).read_bytes()
+            name: source_path(name).read_bytes()
             for name in ([s + ".json" for s in SCORES] + [s + ".md" for s in PROTOCOLS])
         },
     }
@@ -137,17 +147,42 @@ def build():
     payload["SHA256SUMS"] = "".join(
         f"{hashlib.sha256(v).hexdigest()}  {k}\n" for k, v in sorted(payload.items())
     ).encode()
-    with ZipFile(path, "w", compression=ZIP_DEFLATED) as z:
-        for name, value in payload.items():
-            z.writestr(name, value)
-    with tempfile.TemporaryDirectory() as tmp, ZipFile(path) as z:
-        assert z.testzip() is None
-        z.extractall(tmp)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        staged = tmp_dir / path.name
+        with ZipFile(staged, "w", compression=ZIP_DEFLATED) as z:
+            for name, value in payload.items():
+                z.writestr(name, value)
+        extract_dir = tmp_dir / "extracted"
+        with ZipFile(staged) as z:
+            bad = z.testzip()
+            if bad is not None:
+                raise RuntimeError(f"Corrupt archive entry: {bad}")
+            z.extractall(extract_dir)
         subprocess.run(
-            [sys.executable, "-I", "-S", "verify_feedback.py"], cwd=tmp, check=True
+            [sys.executable, "-I", "-S", "verify_feedback.py"],
+            cwd=extract_dir,
+            check=True,
         )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(staged.read_bytes())
     print(path, path.stat().st_size)
+    return path
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Build and offline-verify the archived companion review package."
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=OUTPUT / "feedback_review.zip",
+        help="Destination zip path (default: output/feedback_review.zip).",
+    )
+    args = parser.parse_args(argv)
+    build(args.out)
 
 
 if __name__ == "__main__":
-    build()
+    main()

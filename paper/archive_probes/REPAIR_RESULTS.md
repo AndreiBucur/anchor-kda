@@ -78,21 +78,21 @@ Each start contributes equally to the estimate. Every evaluation averages 256 Py
 
 ## Reproduction
 
-[Training and evaluation](repair_probe.py) · [Analysis](repair_results.py) · [Table generation](repair_tables.py) · [Tests](../../tests/test_repair.py) *(build optional offline checker locally via `python3 paper/reviewer_package.py`)*
+[Training and evaluation](repair_probe.py) · [Analysis](repair_results.py) · [Table generation](repair_tables.py) · [Tests](../../tests/test_repair.py) *(build optional offline checker locally via `python3 -m paper.archive_probes.reviewer_package`)*
 
 From the project root with the earlier project data available, run the following. Previously completed seed groups are reused. The offline package recomputes headline statistics without the training data. It cannot independently establish logit identity from aggregated scores. That check runs during evaluation.
 
 ```sh
-python3 -m paper.repair_probe 0
-python3 -m paper.repair_probe 1
-python3 -m paper.repair_probe 0 --repeat
-python3 -m paper.repair_probe 1 --repeat
-python3 -m paper.repair_results
-python3 -m paper.repair_practice 0
-python3 -m paper.repair_practice 1
-python3 -m paper.repair_practice 0 --repeat
-python3 -m paper.repair_practice 1 --repeat
-python3 -m paper.repair_practice
-python3 -m paper.repair_tables
+python3 -m paper.archive_probes.repair_probe 0
+python3 -m paper.archive_probes.repair_probe 1
+python3 -m paper.archive_probes.repair_probe 0 --repeat
+python3 -m paper.archive_probes.repair_probe 1 --repeat
+python3 -m paper.archive_probes.repair_results
+python3 -m paper.archive_probes.repair_practice 0
+python3 -m paper.archive_probes.repair_practice 1
+python3 -m paper.archive_probes.repair_practice 0 --repeat
+python3 -m paper.archive_probes.repair_practice 1 --repeat
+python3 -m paper.archive_probes.repair_practice
+python3 -m paper.archive_probes.repair_tables
 python3 -m pytest -q tests/test_repair.py
 ```

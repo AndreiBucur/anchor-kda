@@ -26,9 +26,9 @@ python3 -m rung2_gpu.run_stage2_ablation --dry-run
 python3 -m rung2_gpu.run_stage3_chinchilla --dry-run
 python3 -m rung2_gpu.run_stage4_scaling --dry-run
 
-# Verify paper tables against all committed JSON logs
-python3 paper/verify_tables.py
-python3 paper/audit_tier_a.py
+# Verify all 18 paper tables, Figure 1 trajectories, Tier A arrays, and tests
+bash scripts/verify_paper.sh
+python3 -m pytest -q tests/
 ```
 
 ## Full GPU Reproduction Prerequisites

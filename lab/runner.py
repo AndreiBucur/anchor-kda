@@ -17,6 +17,24 @@ from bench.run_eval import evaluate_architecture  # noqa: E402
 
 LEDGER_PATH = ROOT / "lab" / "ledger.jsonl"
 PARETO_PATH = ROOT / "lab" / "pareto.md"
+ARCHIVE_PROBES_REL = Path("paper") / "archive_probes"
+
+
+def resolve_ledger_path(rel_path: str | Path, root: Path = ROOT) -> Path:
+    """Resolve a historical ledger path without mutating ledger.jsonl.
+
+    Historical probe entries retain their original `paper/<name>` paths; when
+    a file was relocated into `paper/archive_probes/`, resolve to the archived
+    location if present.
+    """
+    rel = Path(rel_path)
+    if rel.is_absolute() or (root / rel).exists():
+        return rel
+    if len(rel.parts) >= 2 and rel.parts[0] == "paper" and rel.parts[1] != "archive_probes":
+        archived = ARCHIVE_PROBES_REL.joinpath(*rel.parts[1:])
+        if (root / archived).exists():
+            return archived
+    return rel
 
 
 def _git_short_hash() -> str:
@@ -27,11 +45,15 @@ def _git_short_hash() -> str:
         return "nogit"
 
 
-def regenerate_pareto_md() -> None:
-    if not LEDGER_PATH.exists():
+def regenerate_pareto_md(
+    ledger_path: Path = LEDGER_PATH,
+    pareto_path: Path = PARETO_PATH,
+    root: Path = ROOT,
+) -> None:
+    if not ledger_path.exists():
         return
     rows = []
-    with LEDGER_PATH.open() as f:
+    with ledger_path.open() as f:
         for line in f:
             line = line.strip()
             if line:
@@ -86,9 +108,10 @@ def regenerate_pareto_md() -> None:
                       "These evaluations use separate language-model metrics and have no Rung 0 rank.", "",
                       "| Tag | Device | Evaluation | Results |", "|---|---|---|---|"])
         for r in other:
+            artifact = resolve_ledger_path(r["artifact"], root=root).as_posix()
             lines.append(f"| `{r['tag']}` | {r['device']} | {r['description']} | "
-                         f"[Results](../{r['artifact']}) |")
-    PARETO_PATH.write_text("\n".join(lines) + "\n")
+                         f"[Results](../{artifact}) |")
+    pareto_path.write_text("\n".join(lines) + "\n")
 
 
 def main() -> None:

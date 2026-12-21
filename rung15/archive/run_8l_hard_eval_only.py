@@ -21,9 +21,9 @@ import torch
 from bench.protocol import ArchConfig, BaseArchitecture
 from rung1.baselines_2026.transformer_nope_lora import create_model as mk_tf
 from rung1.bpe_tokenizer import FastByteBPE
-from rung15.ablation_nexus42 import NEXUS42Hybrid
-from rung15.hard_eval_suite import run_hard_eval_for_model
-from rung15.nexus5_lab.nexus5_fusion import NEXUS5Fusion
+from rung15.archive.ablation_nexus42 import NEXUS42Hybrid
+from rung15.archive.hard_eval_suite import run_hard_eval_for_model
+from rung15.archive.nexus5_lab.nexus5_fusion import NEXUS5Fusion
 from rung15.sota_2026_models import KimiKDAHybrid
 
 CKPT_DIR = Path("rung15/ckpts")
