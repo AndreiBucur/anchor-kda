@@ -1,24 +1,47 @@
-# Does the backward path matter when a hybrid model reuses early values?
+# AnchorKDA in three minutes
 
-A hybrid language model can give each recurrent layer a copy of the first layer's value vector for the current token. A learned gate decides how much to add or subtract. This costs about 33,000 parameters in a 68M model and adds no persistent generation state. The same connection also sends gradients directly back to the first layer during training.
+[Paper](paper/anchor_kda.pdf) · [Results by seed](paper/KDA_EVIDENCE.md) · [Reproduction guide](paper/README.md) · [Repository overview](README.md)
 
-**The experiment separates those two effects.** Three matched training seeds compare an unmodified local KDA hybrid, a signed gate and the same gate with the direct gradient through the copy blocked. The blocked model can still read the early values and train its gate. Each model sees about 200M training tokens.
+## Why send feedback to the first layer?
 
-| 1K next-token prediction | Mean Python and English bits per byte |
-|---|---:|
-| Unmodified local KDA | 1.01156 |
-| Signed copy with its direct gradient blocked | 1.01281 |
-| Static signed gate | 1.00200 |
-| Convex interpolation | 1.00095 |
-| Nonnegative additive gate | 1.00005 |
-| Signed additive gate | **0.99609** |
+Imagine a language model predicting the next word. An early layer produces a vector of information about the current token. Later layers can use a shortcut to read that vector directly. A small learned gate decides how much of it to add or subtract.
 
-The signed gate lowered loss by 1.53% across the three seeds. In plain terms, the model needed slightly fewer bits to predict the same text. Three seeds leave uncertainty about future runs. The advantage disappeared when the direct gradient was blocked. Short branches from shared checkpoints also favored restoring gradient direction over changing magnitude alone. These findings point to a training benefit. They leave open how much changes in representation geometry contribute to it.
+During training, information travels the other way too. When a prediction is poor, the model computes a gradient that tells each part of the network how changing it would affect the loss. The shortcut gives later layers a direct way to influence what the first layer learns to produce.
 
-**Long context requires a separate control.** Giving both models the same fixed attention scaling rule removes much of the apparent gain of the full recipe. At 200M training tokens, signed value reuse still lowered 16K loss by 0.0343 bpb on 18 Python documents and 0.0155 on 19 English documents after excluding exact 129-token matches to the reference archive. The document sample is small and the supplemental English source split needs verification. Exact retrieval remains unreliable.
+**Would the shortcut still help if later layers could read the vector but could never send feedback through that copy?**
 
-**Cost and use.** In separate 68M, 1B-token runs the complete recipe used almost the same GPU memory as the KDA baseline and trained about 0.9% slower. Its prediction scores improved. The evidence does not establish a consistent saving in dollars to a quality target or an improvement in software tasks solved.
+## Change one thing during training
 
-**Contribution in context.** [Value Residual Learning](https://aclanthology.org/2025.acl-long.1375/), [RWKV-7](https://arxiv.org/abs/2503.14456), [SATFormer](https://arxiv.org/pdf/2605.03953) and [MGVR](https://empero.org/assets/papers/mgvr.pdf) establish related forms of value reuse and gating. [Cerruti and colleagues](https://arxiv.org/pdf/2607.07953#page=11) evaluate routing on DeltaNet and Gated DeltaNet. The contribution here is the matched investigation of signed value reuse and its backward path in a local KDA hybrid, with attention temperature controlled separately. This is a focused prior-work check and makes no priority claim.
+We trained a small language model on Python and English. For each of three random seeds, we held the shared starting weights, sequence of training examples and learning-rate schedule fixed across three versions.
 
-[Full paper](paper/anchor_kda.pdf) · [How to check the results](paper/README.md) · [What the evidence supports](paper/KDA_EVIDENCE.md)
+| Version | Can later layers read the copy? | Can feedback travel through the copy? |
+|---|:---:|:---:|
+| Baseline | No | No |
+| Detached | Yes | No |
+| Signed | Yes | Yes |
+
+Detached and Signed make identical predictions at identical weights. In Detached, the gate can still learn and the first layer still receives feedback through the rest of the network. Only the direct route through the copy is blocked. After training starts, the weights can diverge.
+
+## The answer changes with training time
+
+![Across three seeds, both models initially outperform baseline. By 200M tokens the detached model is near baseline and the signed model retains its advantage.](paper/figures/trajectory.png)
+
+The dashed line is the baseline. Below it, a model predicts the same text more accurately on average. We measured loss in bits per byte, which accounts for the amount of text scored.
+
+At **40 million tokens**, both versions with the shortcut beat the baseline. At **200 million tokens**, the detached version was back near baseline. The signed version still used **1.53% fewer bits per byte**. It beat the baseline in both Python and English on all three seeds.
+
+Some evaluation passages also appeared in the training archive. We removed every window with an exact match of 129 consecutive tokens and repeated the comparison. The reduction was **1.56%**. Shorter matches and paraphrases can still slip through.
+
+## Is a bigger gradient enough?
+
+We returned to saved models at 40 million and 195 million tokens. For two seeds at each point, we continued training for 153 updates with the same examples and optimizer state.
+
+One intervention restored the **direction** of the full feedback signal while keeping the original magnitude. Another changed only the **magnitude**, keeping the original direction. Restoring direction gave lower loss in all four comparisons. This points to the information carried by the feedback. It leaves open how the optimizer turns that signal into changes to the weights.
+
+## What remains open?
+
+The 68-million-parameter study stopped one fifth of the way through a longer schedule. The learning rate was still at 91.84% of its peak. A longer matched experiment could tell us whether the advantage survives as the learning rate falls.
+
+We also tested whether the model could retrieve a number buried in a long passage of code. At 16K context with sliding windows and fixed query scaling, Signed got zero of 90 prompts right on every seed. The baseline got zero, zero and five. Better average prediction can coexist with poor recall.
+
+[Earlier work on value reuse](https://aclanthology.org/2025.acl-long.1375/) already established that layers can reuse early values. Our experiment asks how much the return path matters while a model learns to use them. The clearest evidence appears in [the training curves](paper/trajectory.json) and [the short continuation experiments](paper/continuation_results.json).

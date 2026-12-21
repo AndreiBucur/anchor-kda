@@ -19,6 +19,10 @@ def test_published_tables(tex):
     # Four single edits used in the public-release audit. Other occurrences
     # remain unchanged, so finding an expected string elsewhere cannot pass.
     ("abstract", r"1.53\%", r"9.53\%", "Abstract"),
+    ("context", "+0.01704", "-0.01704", "context row"),
+    ("needles", "+2.825", "-2.825", "needles row"),
+    ("repetition", "+145", "+144", "repetition row"),
+    ("decode_l4", "963.17", "969.17", "decode_l4 row"),
     ("stage3", "0.5730", "9.5730", "stage3 row 1"),
     ("zeroshot", r"49.72\%", r"99.72\%", "zeroshot row 1"),
     ("a1_a3", "0.5459", "9.5459", "Tier A"),
@@ -80,6 +84,10 @@ def test_bad_denominator_and_exact_p_are_rejected():
 
 @pytest.mark.parametrize(("before", "after", "where"), [
     (r"1.56\%", r"1.53\%", "Abstract"),
+    ("0.01672", "0.01762", "Main 200M results"),
+    ("0.00085", "0.00086", "Late trajectory"),
+    ("-0.00534", "-0.00354", "Training trajectory"),
+    (r"91.84\%", r"91.48\%", "Learning rate schedule"),
     ("-0.015275", "+0.015275", "Main 200M results"),
     (r"1.563\%", r"1.557\%", "Overlap sensitivity"),
     ("-0.011412,+0.003923", "-0.003923,+0.011412", "Factorial contrasts"),

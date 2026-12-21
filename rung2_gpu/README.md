@@ -1,6 +1,10 @@
 # `rung2_gpu/` — Cloud GPU Training, Evaluation, and Matched-Init Suites
 
-GPU training and evaluation harness for the **AnchorKDA / AnchorGDN** paper ([`paper/anchor_kda.pdf`](../paper/anchor_kda.pdf)). All runs stream a 50/50 mixture of `codeparrot/codeparrot-clean` (Python) and `HuggingFaceFW/fineweb-edu` (`sample-10BT`, English) tokenized with GPT-2 BPE (`V = 50,304`, `L_ref = 1,024`) using `bf16` autocast, `torch.compile`, and `flash-linear-attention` (`fla`) Triton kernels.
+GPU training and evaluation harness for the **AnchorKDA / AnchorGDN** paper ([`paper/anchor_kda.pdf`](../paper/anchor_kda.pdf)).
+
+The [matched experiment](../paper/CONTINUATION_200M.md) uses [shared initialization and batch sampling](run_tier_b.py). Training used a 50/50 mixture of Python (`codeparrot/codeparrot-clean`) and English (`HuggingFaceFW/fineweb-edu`, `sample-10BT`), GPT-2 BPE, 1,024-token sequences, bf16 and Flash Linear Attention. The 200M study ran in eager mode and used the first 6,103 steps of a 30,517-step schedule. Earlier architecture comparisons used compilation where available.
+
+See the [reproduction guide](../paper/README.md) for offline checks and external data requirements. The [training curves](../paper/figures/trajectory.png) can be rebuilt from [archived window scores](../paper/trajectory.json) without launching a GPU job.
 
 ## Key Scripts
 
