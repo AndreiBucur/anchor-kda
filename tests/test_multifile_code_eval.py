@@ -115,3 +115,31 @@ def test_build_and_evaluate_multifile_suite_cpu(tmp_path):
     )
     fnames = [c.func_name for c in capped["symbol_cases"]["256"]]
     assert len(fnames) == capped["meta"]["n_clean_defs"] == len(set(fnames))
+
+
+def test_multifile_handles_literal_endoftext_and_utf8_and_small_docs(tmp_path):
+    """Literal '<|endoftext|>', UTF-8 comments before calls, and 180-249 tok docs must not crash."""
+    enc = tiktoken.get_encoding("gpt2")
+    docs = []
+    for i in range(8):
+        fn = f"parse_utf8_item_{i:02d}"
+        code = (
+            f"# token marker <|endoftext|> in comment\n"
+            f"def {fn}(x):\n"
+            f"    val = x + {i}\n"
+            f"    return val * 2\n\n"
+            + "# " + ("padding comment line for small doc range\n# " * 14) + "\n"
+            + f"def driver_{i:02d}(items):\n"
+            f"    prefix = 'éééé'; res = {fn}(len(items))\n"
+            f"    return prefix, res\n"
+        )
+        docs.extend(enc.encode_ordinary(code))
+        docs.append(EOT_ID)
+    val_bin = tmp_path / "val_special.bin"
+    np.asarray(docs, dtype=np.uint16).tofile(val_bin)
+    suite = build_multifile_suite(val_bin, None, eval_lens=(256,), n_cases_per_len=6, seed=7)
+    assert suite["meta"]["n_clean_defs"] == 8
+    assert len(suite["symbol_cases"]["256"]) == 6
+    # Verify counterfactual swap has no unnatural 20+ consecutive single-newline padding
+    for c in suite["symbol_cases"]["256"]:
+        assert [198] * 20 not in [c.swapped_prompt_ids[k : k + 20] for k in range(len(c.swapped_prompt_ids) - 20)]

@@ -109,14 +109,39 @@ def _extract_clean_val_docs(
     return clean
 
 
+def _split_ast_lines(text: str) -> list[str]:
+    """Split lines identically to Python's AST lexer (only \\r\\n, \\n, \\r — not \\x0c/\\u2028)."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        j = i
+        while j < n and text[j] not in ("\n", "\r"):
+            j += 1
+        if j < n:
+            if text[j] == "\r" and j + 1 < n and text[j + 1] == "\n":
+                j += 2
+            else:
+                j += 1
+        out.append(text[i:j])
+        i = j
+    return out
+
+
+def _utf8_byte_col_to_char_col(line: str, byte_col: int) -> int:
+    """Convert Python AST UTF-8 byte `col_offset` to Python `str` character offset."""
+    raw = line.encode("utf-8")
+    return len(raw[:byte_col].decode("utf-8", errors="ignore"))
+
+
 def _split_bpe_boundary(prefix: str, target: str, enc: tiktoken.Encoding) -> tuple[str, str] | None:
-    """Split `prefix` + `target` so `enc.encode(body) + enc.encode(sfx) == enc.encode(prefix + target)`."""
+    """Split `prefix` + `target` so `encode_ordinary(body) + encode_ordinary(sfx) == encode_ordinary(prefix + target)`."""
     if prefix.endswith(" "):
         body, lead = prefix[:-1], " "
     else:
         body, lead = prefix, ""
     sfx = lead + target
-    if enc.encode(body + sfx) == enc.encode(body) + enc.encode(sfx):
+    if enc.encode_ordinary(body + sfx) == enc.encode_ordinary(body) + enc.encode_ordinary(sfx):
         return body, sfx
     return None
 
@@ -143,7 +168,7 @@ def extract_heldout_defs(
                 distractors.append(tok_list)
             continue
 
-        lines = text.splitlines(keepends=True)
+        lines = _split_ast_lines(text)
         # Precompute character offsets of each 1-based line start
         line_starts = [0]
         for ln in lines:
@@ -169,10 +194,13 @@ def extract_heldout_defs(
                         and isinstance(sub.func, ast.Name)
                         and sub.func.id == fname
                     ):
-                        pos = line_starts[sub.lineno - 1] + sub.col_offset
-                        if text[pos : pos + len(fname) + 1] == f"{fname}(":
-                            call_char_pos = pos
-                            break
+                        line_idx = sub.lineno - 1
+                        if 0 <= line_idx < len(lines):
+                            char_col = _utf8_byte_col_to_char_col(lines[line_idx], sub.col_offset)
+                            pos = line_starts[line_idx] + char_col
+                            if text[pos : pos + len(fname) + 1] == f"{fname}(":
+                                call_char_pos = pos
+                                break
                 if call_char_pos is not None:
                     break
             if call_char_pos is None:
@@ -229,6 +257,8 @@ def extract_heldout_defs(
         for _, seg in clean_docs:
             if len(seg) >= 250:
                 distractors.append(seg.tolist())
+    if not distractors:
+        distractors = [seg.tolist() for _, seg in clean_docs if len(seg) > 0]
     return defs, distractors
 
 
@@ -240,7 +270,7 @@ def _pack_with_needle_at_depth(
     depth: float,
     rng: random.Random,
     *,
-    forbidden_name: str,
+    forbidden_names: Sequence[str],
     enc: tiktoken.Encoding,
 ) -> list[int]:
     """Assemble a `seq_len`-token multi-file Python prompt with `needle_ids` placed at `depth`."""
@@ -253,17 +283,18 @@ def _pack_with_needle_at_depth(
     def fill(n_toks: int) -> list[int]:
         out: list[int] = []
         tries = 0
-        while len(out) < n_toks and tries < 500:
+        while len(out) < n_toks and tries < 500 and distractors:
             tries += 1
             d = distractors[rng.randrange(len(distractors))]
-            hdr = enc.encode(f"\n# file: lib/mod_{rng.randrange(10000):04d}.py\n")
+            hdr = enc.encode_ordinary(f"\n# file: lib/mod_{rng.randrange(10000):04d}.py\n")
             chunk = hdr + d
-            if forbidden_name in enc.decode(chunk):
+            decoded = enc.decode(chunk)
+            if any(name in decoded for name in forbidden_names):
                 continue
             out.extend(chunk)
         if len(out) < n_toks:
             # Pad with neutral Python comments if distractor pool is tiny (unit-test fallback)
-            pad = enc.encode("\n# filler module\npass\n")
+            pad = enc.encode_ordinary("\n# filler module\npass\n")
             while len(out) < n_toks:
                 out.extend(pad)
         return out[:n_toks]
@@ -297,12 +328,18 @@ def build_multifile_suite(
     symbol_cases: dict[str, list[SymbolCase]] = {}
     patch4_cases: dict[str, list[Patch4Case]] = {}
 
+    all_bpe_exact = True
     for L in eval_lens:
         s_list: list[SymbolCase] = []
         p_list: list[Patch4Case] = []
         for idx in range(effective_n):
             d = defs[idx % len(defs)]
             swap_d = defs[(idx + 1) % len(defs)]
+            for offset in range(1, len(defs)):
+                cand_swap = defs[(idx + offset) % len(defs)]
+                if d.func_name not in cand_swap.def_snippet:
+                    swap_d = cand_swap
+                    break
             depth = float(depths[idx % len(depths)])
 
             needle_txt = f"\n# file: pkg/module_{d.doc_index}.py\n{d.def_snippet}\n"
@@ -317,21 +354,34 @@ def build_multifile_suite(
                 lead_space = ""
             caller_txt = f"\n# file: app/caller_{d.doc_index}.py\n{caller_body}"
 
-            needle_ids = enc.encode(needle_txt)
-            swap_ids = enc.encode(swap_txt)
-            caller_ids = enc.encode(caller_txt)
-            target_ids = enc.encode(lead_space + d.func_name)
+            needle_ids = enc.encode_ordinary(needle_txt)
+            swap_ids = enc.encode_ordinary(swap_txt)
+            caller_ids = enc.encode_ordinary(caller_txt)
+            target_ids = enc.encode_ordinary(lead_space + d.func_name)
 
             # Truncate needle/caller if unusually long for short test lengths
             max_piece = max(64, L // 4)
             needle_ids = needle_ids[:max_piece]
             swap_ids = swap_ids[: len(needle_ids)]
             if len(swap_ids) < len(needle_ids):
-                swap_ids = swap_ids + enc.encode("\n") * (len(needle_ids) - len(swap_ids))
+                # Pad counterfactual slot with natural held-out distractor tokens (never repeated single-newlines).
+                need_pad = len(needle_ids) - len(swap_ids)
+                pad_toks: list[int] = []
+                pad_tries = 0
+                while len(pad_toks) < need_pad and pad_tries < 50 and distractors:
+                    pad_tries += 1
+                    dist = distractors[(idx + pad_tries) % len(distractors)]
+                    if d.func_name not in enc.decode(dist):
+                        pad_toks.extend(enc.encode_ordinary("\n# unrelated helper\n") + dist)
+                if len(pad_toks) < need_pad:
+                    filler = enc.encode_ordinary("\n# unrelated helper\npass\n")
+                    while len(pad_toks) < need_pad:
+                        pad_toks.extend(filler)
+                swap_ids = swap_ids + pad_toks[:need_pad]
             caller_ids = caller_ids[-max_piece:]
 
             prompt = _pack_with_needle_at_depth(
-                needle_ids, caller_ids, distractors, L, depth, rng, forbidden_name=d.func_name, enc=enc,
+                needle_ids, caller_ids, distractors, L, depth, rng, forbidden_names=(d.func_name,), enc=enc,
             )
             # Counterfactual: swap ONLY the distant definition tokens, keeping exact same distractors & caller!
             pre_len = int(round((L - len(needle_ids) - len(caller_ids)) * depth))
@@ -355,14 +405,15 @@ def build_multifile_suite(
                 f"# Fix: call the helper defined in pkg/module_{d.doc_index}.py\n"
                 f"{caller_body}"
             )
-            patch_prefix_ids_full = enc.encode(patch_prefix_txt)
+            patch_prefix_ids_full = enc.encode_ordinary(patch_prefix_txt)
             wrong_pool = [
                 x for x in defs
                 if x.func_name != d.func_name
-                and enc.encode(patch_prefix_txt + lead_space + x.func_name + "(")
-                == patch_prefix_ids_full + enc.encode(lead_space + x.func_name + "(")
+                and enc.encode_ordinary(patch_prefix_txt + lead_space + x.func_name + "(")
+                == patch_prefix_ids_full + enc.encode_ordinary(lead_space + x.func_name + "(")
             ]
             if len(wrong_pool) < 3:
+                all_bpe_exact = False
                 wrong_pool = [x for x in defs if x.func_name != d.func_name]
             wrongs = rng.sample(wrong_pool, k=3)
             choices = [d.func_name, wrongs[0].func_name, wrongs[1].func_name, wrongs[2].func_name]
@@ -373,9 +424,9 @@ def build_multifile_suite(
 
             patch_caller_ids = patch_prefix_ids_full[-max_piece:]
             prefix = _pack_with_needle_at_depth(
-                needle_ids, patch_caller_ids, distractors, L, depth, rng, forbidden_name=d.func_name, enc=enc,
+                needle_ids, patch_caller_ids, distractors, L, depth, rng, forbidden_names=choices, enc=enc,
             )
-            opt_ids = [enc.encode(lead_space + name + "(") for name in ordered_choices]
+            opt_ids = [enc.encode_ordinary(lead_space + name + "(") for name in ordered_choices]
             p_list.append(
                 Patch4Case(
                     case_id=idx,
@@ -401,7 +452,7 @@ def build_multifile_suite(
             "n_cases_per_len": effective_n,
             "unique_defs_only": not allow_duplicate_defs,
             "seed": int(seed),
-            "bpe_boundary_exact": True,
+            "bpe_boundary_exact": all_bpe_exact,
             "defs_summary": [asdict(x) for x in defs[:20]],
         },
         "symbol_cases": symbol_cases,
@@ -453,12 +504,16 @@ def evaluate_multifile_suite(
 
     # 1. Cross-file symbol completion + counterfactual swapped-def delta
     for ls, cases in suite["symbol_cases"].items():
+        if not cases:
+            continue
         real_hits, swap_hits = [], []
         real_first_hits, swap_first_hits = [], []
         real_nlls, swap_nlls = [], []
         for c in cases:
             tgt = c.target_ids
             m = len(tgt)
+            if m == 0:
+                raise ValueError(f"Empty target_ids in symbol case {c.case_id} ({c.func_name})")
             for is_swap, p_ids in ((False, c.prompt_ids), (True, c.swapped_prompt_ids)):
                 # Teacher-force all target tokens to get exact sequence greedy match & mean token NLL
                 seq = torch.tensor([p_ids + tgt], dtype=torch.long, device=device)
@@ -509,6 +564,8 @@ def evaluate_multifile_suite(
 
     # 2. 4-way cross-file bug-patch choice (chance = 25%)
     for ls, cases in suite["patch4_cases"].items():
+        if not cases:
+            continue
         raw_hits, norm_hits = [], []
         raw_margins, norm_margins = [], []
         for c in cases:

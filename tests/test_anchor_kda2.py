@@ -223,6 +223,62 @@ def test_anchor_kda2_colab_memmap_and_exact_resume_parity(tmp_path):
     assert rec_full["provenance"]["mla_kv_bytes_overhead"] == 0
     assert "torch_version" in rec_full["provenance"] and "fla_chunk_kda_active" in rec_full["provenance"]
 
+    # Verify pause at step 3 (< 4) still recovers identical batch_prefix_sha256 upon resume!
+    out_pause = tmp_path / "paused_step3"
+    r1 = train_and_eval_arm(
+        "A5_anchorkda2_ssr",
+        scale="dryrun",
+        seed=42,
+        total_steps=6,
+        schedule_steps=6,
+        micro_batch=2,
+        grad_accum=2,
+        seq_len=64,
+        eval_every=3,
+        train_bin=train_bin,
+        hold_code=hold_code,
+        hold_eng=hold_eng,
+        pool_code=None,
+        pool_eng=None,
+        multifile_suite=None,
+        out_dir=out_pause,
+        device=torch.device("cpu"),
+        amp_dtype=None,
+        ref_base_keys=ref_keys,
+        dry_run=True,
+        checkpoint_every_evals=1,
+        max_segment_wall_s=0.0,
+        run_post_eval=False,
+    )
+    assert r1 is None
+    r2 = train_and_eval_arm(
+        "A5_anchorkda2_ssr",
+        scale="dryrun",
+        seed=42,
+        total_steps=6,
+        schedule_steps=6,
+        micro_batch=2,
+        grad_accum=2,
+        seq_len=64,
+        eval_every=3,
+        train_bin=train_bin,
+        hold_code=hold_code,
+        hold_eng=hold_eng,
+        pool_code=None,
+        pool_eng=None,
+        multifile_suite=None,
+        out_dir=out_pause,
+        device=torch.device("cpu"),
+        amp_dtype=None,
+        ref_base_keys=ref_keys,
+        dry_run=True,
+        checkpoint_every_evals=1,
+        max_segment_wall_s=None,
+        run_post_eval=False,
+    )
+    assert r2 is not None and r2["batch_prefix_sha256"] == rec_full["batch_prefix_sha256"]
+    assert r2["total_tokens"] == rec_full["total_tokens"]
+
     # Now explicitly verify MuonAdamW + RNG resume bit-exactness from step 3 -> step 6:
     from rung15.test_muon_ablation import MuonAdamW
     m_a = create_anchor_kda2("A5_anchorkda2_ssr", "dryrun", seed=7, overrides={"ssr_windows": (16, 32)})

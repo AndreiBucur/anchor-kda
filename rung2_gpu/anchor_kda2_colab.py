@@ -285,14 +285,17 @@ def train_and_eval_arm(
     arm_dir.mkdir(parents=True, exist_ok=True)
     result_path = arm_dir / "result.json"
     weights_path = arm_dir / "weights.pt"
+    train_meta_path = arm_dir / "train_meta.json"
     resume_path = arm_dir / "resume.pt"
 
     if result_path.exists():
         print(f"[skip] {arm} s{seed} already completed", flush=True)
         return json.loads(result_path.read_text(encoding="utf-8"))
 
+    use_long_phase = (stage == "stage3" and long_phase_frac > 0.0 and long_seq_len > seq_len)
+    effective_train_len = long_seq_len if use_long_phase else seq_len
     overrides = {"ssr_windows": (16, 32)} if dry_run else None
-    model = create_anchor_kda2(arm, scale, seed=seed, logn_ref_len=seq_len, overrides=overrides)
+    model = create_anchor_kda2(arm, scale, seed=seed, logn_ref_len=effective_train_len, overrides=overrides)
     shared_sha = _shared_weight_sha256(model, ref_base_keys)
     n_params = sum(p.numel() for p in model.parameters())
     model = model.to(device)
@@ -306,17 +309,35 @@ def train_and_eval_arm(
 
     start_step = 0
     elapsed_train_s = 0.0
+    tokens_processed = 0
     prev_peak_vram_gib = 0.0
     curve: list[dict[str, Any]] = []
     batch_prefix_sha: str | None = None
-    batch_hasher = hashlib.sha256()
+    batch_prefix_buf = bytearray()
 
     vocab_size = model.tok_emb.num_embeddings
     stream_rng = np.random.default_rng(2026 + seed)
     stream = MemmapTokenStream(str(train_bin), vocab_size) if train_bin is not None else None
     syn_rng = torch.Generator().manual_seed(2026 + seed)
 
-    if resume_path.exists():
+    # Post-eval crash recovery: if training already finished and saved weights.pt + train_meta.json,
+    # skip retraining completely and jump directly to post-eval!
+    skip_training = False
+    if weights_path.exists() and train_meta_path.exists():
+        meta = json.loads(train_meta_path.read_text(encoding="utf-8"))
+        ck_w = torch.load(weights_path, map_location="cpu", weights_only=False)
+        if ck_w.get("shared_sha256") != shared_sha:
+            raise ValueError(f"Shared init SHA mismatch on post-eval recovery for {arm} s{seed}")
+        model.load_state_dict(ck_w["model"], strict=True)
+        elapsed_train_s = float(meta["elapsed_train_s"])
+        tokens_processed = int(meta["tokens_processed"])
+        prev_peak_vram_gib = float(meta["peak_vram_gib"])
+        curve = list(meta["curve"])
+        batch_prefix_sha = meta["batch_prefix_sha256"]
+        start_step = total_steps
+        skip_training = True
+        print(f"[resume-eval] {arm} s{seed} loaded weights.pt; skipping training, running post-eval.", flush=True)
+    elif resume_path.exists():
         ck = torch.load(resume_path, map_location="cpu", weights_only=False)
         if ck.get("shared_sha256") != shared_sha:
             raise ValueError(f"Shared init SHA mismatch on resume for {arm} s{seed}")
@@ -324,9 +345,12 @@ def train_and_eval_arm(
         opt.load_state_dict(ck["opt"])
         start_step = int(ck["step"])
         elapsed_train_s = float(ck["elapsed_train_s"])
+        tokens_processed = int(ck.get("tokens_processed", start_step * micro_batch * grad_accum * seq_len))
         prev_peak_vram_gib = float(ck.get("peak_vram_gib", 0.0))
         curve = list(ck["curve"])
         batch_prefix_sha = ck.get("batch_prefix_sha256")
+        if ck.get("batch_prefix_buf") is not None:
+            batch_prefix_buf = bytearray(ck["batch_prefix_buf"])
         if ck.get("stream_rng_state") is not None:
             stream_rng.bit_generator.state = ck["stream_rng_state"]
         if ck.get("syn_rng_state") is not None:
@@ -349,7 +373,7 @@ def train_and_eval_arm(
 
     model.train()
     tokens_per_step = micro_batch * grad_accum * seq_len
-    long_start_step = int(round(total_steps * (1.0 - long_phase_frac))) if (stage == "stage3" and long_seq_len > seq_len) else total_steps
+    long_start_step = int(round(total_steps * (1.0 - long_phase_frac))) if use_long_phase else total_steps
     t_call_start = time.perf_counter()
     t_seg = t_call_start
 
@@ -373,22 +397,24 @@ def train_and_eval_arm(
             if stream is not None:
                 x_cpu, y_cpu = stream.sample_batch(cur_mb, cur_seq_len, stream_rng)
                 if step < 4:
-                    batch_hasher.update(x_cpu.numpy().tobytes())
+                    batch_prefix_buf.extend(x_cpu.numpy().tobytes())
                 x = x_cpu.to(device, non_blocking=True)
                 y = y_cpu.to(device, non_blocking=True)
             else:
                 buf = torch.randint(0, vocab_size, (cur_mb, cur_seq_len + 1), generator=syn_rng)
                 if step < 4:
-                    batch_hasher.update(buf.numpy().tobytes())
+                    batch_prefix_buf.extend(buf.numpy().tobytes())
                 x, y = buf[:, :-1].to(device), buf[:, 1:].to(device)
             with amp_ctx:
                 lg = model.forward_sequence(x)[0]
                 loss = F.cross_entropy(lg.float().reshape(-1, lg.size(-1)), y.reshape(-1)) / float(cur_ga)
             loss.backward()
             step_loss += float(loss.detach().item())
+            tokens_processed += cur_mb * cur_seq_len
 
         if step == 3 or (step == total_steps - 1 and batch_prefix_sha is None):
-            batch_prefix_sha = batch_hasher.hexdigest()[:16]
+            batch_prefix_sha = hashlib.sha256(bytes(batch_prefix_buf)).hexdigest()[:16]
+            batch_prefix_buf.clear()
 
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
@@ -411,7 +437,7 @@ def train_and_eval_arm(
                 target_len=min(512, seq_len // 2),
                 use_exact_bytes=not dry_run,
             )
-            tok_done = done_step * tokens_per_step
+            tok_done = tokens_processed
             tps = tok_done / max(elapsed_train_s, 1e-6)
             point = {
                 "step": done_step,
@@ -447,12 +473,14 @@ def train_and_eval_arm(
                         "opt": opt.state_dict(),
                         "step": done_step,
                         "elapsed_train_s": elapsed_train_s,
+                        "tokens_processed": tokens_processed,
                         "peak_vram_gib": max(
                             prev_peak_vram_gib,
                             round(torch.cuda.max_memory_allocated(device) / (1024**3), 3) if device.type == "cuda" else 0.0,
                         ),
                         "curve": curve,
                         "batch_prefix_sha256": batch_prefix_sha,
+                        "batch_prefix_buf": bytes(batch_prefix_buf) if batch_prefix_sha is None else None,
                         "stream_rng_state": stream_rng.bit_generator.state,
                         "syn_rng_state": syn_rng.get_state(),
                         "ssr_rng_state": model._ssr_rng.getstate(),
@@ -473,20 +501,29 @@ def train_and_eval_arm(
             t_seg = time.perf_counter()
 
     cur_peak_vram_gib = (
-        round(torch.cuda.max_memory_allocated(device) / (1024**3), 3) if device.type == "cuda" else 0.0
+        round(torch.cuda.max_memory_allocated(device) / (1024**3), 3) if (device.type == "cuda" and not skip_training) else 0.0
     )
     peak_vram_gib = max(prev_peak_vram_gib, cur_peak_vram_gib)
 
-    # Save stripped weights atomically (delete optimizer resume checkpoint)
-    tmp_w = weights_path.with_suffix(".pt.tmp")
-    torch.save(
-        {"arm": arm, "scale": scale, "seed": seed, "shared_sha256": shared_sha,
-         "model": {k: v.detach().cpu() for k, v in model.state_dict().items()}},
-        tmp_w,
-    )
-    tmp_w.replace(weights_path)
-    if resume_path.exists():
-        resume_path.unlink()
+    if not skip_training:
+        # Save stripped weights + train metadata atomically BEFORE post-eval so eval crashes never retrain!
+        tmp_w = weights_path.with_suffix(".pt.tmp")
+        torch.save(
+            {"arm": arm, "scale": scale, "seed": seed, "shared_sha256": shared_sha,
+             "model": {k: v.detach().cpu() for k, v in model.state_dict().items()}},
+            tmp_w,
+        )
+        tmp_w.replace(weights_path)
+        _atomic_write_json(
+            train_meta_path,
+            {
+                "elapsed_train_s": elapsed_train_s,
+                "tokens_processed": tokens_processed,
+                "peak_vram_gib": peak_vram_gib,
+                "curve": curve,
+                "batch_prefix_sha256": batch_prefix_sha or hashlib.sha256(bytes(batch_prefix_buf)).hexdigest()[:16],
+            },
+        )
 
     # Full post-training evaluation across native, fixed_logn, and pp_swla_fixed_logn!
     model.eval()
@@ -509,7 +546,7 @@ def train_and_eval_arm(
             for cond, flogn, pp_w in (
                 ("native", False, None),
                 ("fixed_logn", True, None),
-                ("pp_swla_fixed_logn", True, seq_len),
+                ("pp_swla_fixed_logn", True, effective_train_len),
             ):
                 print(f"[eval] {arm} s{seed} clean_single_doc ({cond})...", flush=True)
                 model.set_inference_controls(fixed_logn=flogn, pp_swla_window=pp_w, clear_pp_swla=(pp_w is None))
@@ -529,7 +566,7 @@ def train_and_eval_arm(
         for cond, flogn, pp_w in (
             ("native", False, None),
             ("fixed_logn", True, None),
-            ("pp_swla_fixed_logn", True, seq_len),
+            ("pp_swla_fixed_logn", True, effective_train_len),
         ):
             print(f"[eval] {arm} s{seed} niah ({cond})...", flush=True)
             niah_out[cond] = eval_niah_ak2(
@@ -544,7 +581,7 @@ def train_and_eval_arm(
             for cond, flogn, pp_w in (
                 ("native", False, None),
                 ("fixed_logn", True, None),
-                ("pp_swla_fixed_logn", True, seq_len),
+                ("pp_swla_fixed_logn", True, effective_train_len),
             ):
                 print(f"[eval] {arm} s{seed} multifile_dep ({cond})...", flush=True)
                 model.set_inference_controls(fixed_logn=flogn, pp_swla_window=pp_w, clear_pp_swla=(pp_w is None))
@@ -563,7 +600,8 @@ def train_and_eval_arm(
         "device_type": device.type,
         "gpu_name": torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
         "dtype": str(amp_dtype) if amp_dtype is not None else "fp32",
-        "fla_chunk_kda_active": bool(getattr(_sota, "_HAS_FLA_KDA", False)),
+        "fla_chunk_kda_active": bool(getattr(_sota, "HAS_FLA_KDA", False)),
+        "effective_train_len": int(effective_train_len),
         "mla_kv_bytes_per_tok_per_layer_bf16": base_model_kv_bpt,
         "mla_kv_bytes_overhead": 0,
     })
@@ -577,17 +615,21 @@ def train_and_eval_arm(
         "params": n_params,
         "extra_params": (n_params - base_params) if base_params is not None else None,
         "shared_sha256": shared_sha,
-        "batch_prefix_sha256": batch_prefix_sha or batch_hasher.hexdigest()[:16],
+        "batch_prefix_sha256": batch_prefix_sha or hashlib.sha256(bytes(batch_prefix_buf)).hexdigest()[:16],
         "provenance": prov,
         "total_steps": total_steps,
-        "total_tokens": total_steps * tokens_per_step,
+        "total_tokens": tokens_processed,
         "train_wall_s": round(elapsed_train_s, 2),
-        "train_tok_per_s": round((total_steps * tokens_per_step) / max(elapsed_train_s, 1e-6), 1),
+        "train_tok_per_s": round(tokens_processed / max(elapsed_train_s, 1e-6), 1),
         "peak_vram_gib": peak_vram_gib,
         "curve": curve,
         "eval": eval_out,
     }
     _atomic_write_json(result_path, record)
+    if resume_path.exists():
+        resume_path.unlink()
+    if train_meta_path.exists():
+        train_meta_path.unlink()
     del model, opt
     gc.collect()
     if device.type == "cuda":
@@ -606,6 +648,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--micro-batch", type=int, default=8)
     parser.add_argument("--grad-accum", type=int, default=4)
     parser.add_argument("--seq-len", type=int, default=1024)
+    parser.add_argument("--long-seq-len", type=int, default=4096)
+    parser.add_argument("--long-phase-frac", type=float, default=0.15)
     parser.add_argument("--eval-every", type=int, default=500)
     parser.add_argument("--train-bin", type=Path, default=None)
     parser.add_argument("--val-code-bin", type=Path, default=None)
@@ -674,7 +718,14 @@ def main(argv: list[str] | None = None) -> None:
         "multifile_sha256": _file_sha256(args.multifile_json),
     }
 
-    summary: dict[str, Any] = {"stage": args.stage, "scale": args.scale, "runs": {}}
+    summary_path = args.out_dir / "summary.json"
+    if summary_path.exists():
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        summary.setdefault("runs", {})
+        summary["stage"] = args.stage
+        summary["scale"] = args.scale
+    else:
+        summary = {"stage": args.stage, "scale": args.scale, "runs": {}}
     for seed in args.seeds:
         for arm in args.arms:
             rec = train_and_eval_arm(
@@ -699,6 +750,8 @@ def main(argv: list[str] | None = None) -> None:
                 amp_dtype=amp_dtype,
                 ref_base_keys=ref_keys,
                 dry_run=args.dry_run,
+                long_seq_len=args.long_seq_len,
+                long_phase_frac=args.long_phase_frac,
                 checkpoint_every_evals=args.checkpoint_every_evals,
                 max_segment_wall_s=args.max_segment_wall_s,
                 provenance=prov_cache,
@@ -708,7 +761,7 @@ def main(argv: list[str] | None = None) -> None:
                 print("[PAUSED_FOR_TOKEN_REFRESH] Resume cleanly with the same command.", flush=True)
                 return
             summary["runs"][f"{arm}_s{seed}"] = rec
-            _atomic_write_json(args.out_dir / "summary.json", summary)
+            _atomic_write_json(summary_path, summary)
     print(f"[DONE] Saved AnchorKDA-2 summary to {args.out_dir / 'summary.json'}", flush=True)
 
 

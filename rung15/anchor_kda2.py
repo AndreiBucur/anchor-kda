@@ -18,7 +18,7 @@ Cleanly ablates three orthogonal, zero-KV-overhead additions on top of local Kim
      with bit-exact O(1) autoregressive decode parity.
 
 All optional parameters are scoped inside `torch.random.fork_rng` so matched-initialization
-ablation arms A0..A5 share bit-identical baseline tensors (`shared_sha256`).
+ablation arms A0..A7 share bit-identical baseline tensors (`shared_sha256`).
 """
 
 from __future__ import annotations
@@ -36,6 +36,12 @@ from rung1.baselines_2026.gated_deltanet import RMSNorm
 from rung15.fast_ops import fast_causal_conv4
 from rung15.models import _middle_hybrid_attn_indices
 from rung15.sota_2026_models import fast_chunkwise_kda
+from rung15.triton_attnres import (
+    MAX_TRITON_C,
+    _HAS_TRITON as _HAS_TRITON_ATTNRES,
+    fused_block_attnres,
+    resolve_attnres_work_dtype,
+)
 
 
 def _unit_rms_norm(x: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
@@ -51,9 +57,12 @@ class _BlockWeightedSum(torch.autograd.Function):
     @staticmethod
     def forward(ctx, weights: torch.Tensor, *cands: torch.Tensor) -> torch.Tensor:
         # weights: [C, B, ...], cands: C tensors of [B, ..., D]
-        out = cands[0] * weights[0].unsqueeze(-1)
+        work_dtype = resolve_attnres_work_dtype(cands)
+        w = weights.to(work_dtype)
+        out = cands[0].to(work_dtype) * w[0].unsqueeze(-1)
         for i in range(1, len(cands)):
-            out.addcmul_(cands[i], weights[i].unsqueeze(-1))
+            c_i = cands[i] if cands[i].dtype == work_dtype else cands[i].to(work_dtype)
+            out.addcmul_(c_i, w[i].unsqueeze(-1))
         ctx.save_for_backward(weights, *cands)
         return out
 
@@ -63,11 +72,14 @@ class _BlockWeightedSum(torch.autograd.Function):
         weights = saved[0]
         cands = saved[1:]
         acc_dtype = torch.promote_types(grad_out.dtype, torch.float32)
+        for c in cands:
+            acc_dtype = torch.promote_types(acc_dtype, c.dtype)
+        g_acc = grad_out.to(acc_dtype)
         grad_w = torch.stack(
-            [(grad_out * c).sum(dim=-1, dtype=acc_dtype).to(weights.dtype) for c in cands],
+            [(g_acc * c.to(acc_dtype)).sum(dim=-1).to(weights.dtype) for c in cands],
             dim=0,
         )
-        grad_cands = tuple(grad_out * weights[i].unsqueeze(-1) for i in range(len(cands)))
+        grad_cands = tuple((g_acc * weights[i].to(acc_dtype).unsqueeze(-1)).to(cands[i].dtype) for i in range(len(cands)))
         return (grad_w, *grad_cands)
 
 
@@ -78,8 +90,8 @@ class BlockAttnResMixer(nn.Module):
         alpha_i = softmax_i(q^T RMSNorm(B_i)),   h_in = sum_i alpha_i B_i
     with q initialized to zero. Uses the exact algebraic identity
         q^T (gamma * rms_unit(B_i)) == (q * gamma)^T rms_unit(B_i)
-    with cached `rms_unit(B_i)` and zero-stack `_BlockWeightedSum` to eliminate
-    redundant RMSNorm passes and [C, B, L, D] activation copies.
+    with fused Triton kernels on CUDA (and cached `rms_unit(B_i)` + zero-stack
+    `_BlockWeightedSum` fallback on CPU/MPS).
     """
 
     def __init__(self, d_model: int):
@@ -98,15 +110,37 @@ class BlockAttnResMixer(nn.Module):
         candidates = blocks if partial is None else [*blocks, partial]
         if len(candidates) == 1:
             return candidates[0]
+        work_dtype = resolve_attnres_work_dtype(candidates)
+        acc_dtype = torch.promote_types(work_dtype, torch.float32)
+        eps = float(self.key_norm.eps)
+        if (
+            _HAS_TRITON_ATTNRES
+            and self.query.is_cuda
+            and all(c.is_cuda for c in candidates)
+            and len(candidates) <= MAX_TRITON_C
+            and candidates[0].size(-1) <= 4096
+            and work_dtype in (torch.bfloat16, torch.float16, torch.float32)
+        ):
+            q_eff = self.query.to(acc_dtype) * self.key_norm.weight.to(acc_dtype)
+            return fused_block_attnres(q_eff, candidates, eps=eps)
+        if work_dtype == torch.float16:
+            # Keep intermediate grad_logit / grad_u in fp32 so large-scale fp16 activations cannot overflow.
+            q_eff = self.query.to(acc_dtype) * self.key_norm.weight.to(acc_dtype)
+            return fused_block_attnres(q_eff, candidates, eps=eps, force_pytorch=True)
         if blocks_u is not None:
-            norm_cands = blocks_u if partial is None else [*blocks_u, partial_u if partial_u is not None else _unit_rms_norm(partial)]
+            norm_cands = (
+                blocks_u
+                if partial is None
+                else [*blocks_u, partial_u if partial_u is not None else _unit_rms_norm(partial, eps=eps)]
+            )
         else:
-            norm_cands = [_unit_rms_norm(c) for c in candidates]
-        dtype = candidates[0].dtype
-        acc_dtype = torch.promote_types(dtype, torch.float32)
-        q_eff = (self.query.to(acc_dtype) * self.key_norm.weight.to(acc_dtype)).to(dtype)
-        logits = torch.stack([torch.matmul(u, q_eff) for u in norm_cands], dim=0)
-        weights = torch.softmax(logits.to(acc_dtype), dim=0).to(dtype)
+            norm_cands = [_unit_rms_norm(c, eps=eps) for c in candidates]
+        q_eff = (self.query.to(acc_dtype) * self.key_norm.weight.to(acc_dtype)).to(work_dtype)
+        logits = torch.stack(
+            [torch.matmul(u if u.dtype == work_dtype else u.to(work_dtype), q_eff) for u in norm_cands],
+            dim=0,
+        )
+        weights = torch.softmax(logits.to(acc_dtype), dim=0)
         return _BlockWeightedSum.apply(weights, *candidates)
 
 
@@ -716,8 +750,26 @@ class AnchorKDA2(BaseArchitecture):
             state = self.init_state(B, tokens.device)
 
         x = self.tok_emb(tokens)
-        completed: list[torch.Tensor] = [x] if self.use_block_attnres else []
-        completed_u: list[torch.Tensor] = [_unit_rms_norm(x)] if self.use_block_attnres else []
+        ar_work_dtype = (
+            torch.get_autocast_dtype("cuda")
+            if (x.is_cuda and torch.is_autocast_enabled("cuda"))
+            else x.dtype
+        )
+        max_cands = 1 + math.ceil(self.n_layers / max(1, self.attnres_block_size))
+        use_fused_triton_ar = (
+            self.use_block_attnres
+            and _HAS_TRITON_ATTNRES
+            and x.is_cuda
+            and max_cands <= MAX_TRITON_C
+            and x.size(-1) <= 4096
+            and ar_work_dtype in (torch.bfloat16, torch.float16, torch.float32)
+        )
+        # Under CUDA autocast, cast tok_emb ONCE so all mixers share one tensor (0 duplicate copies).
+        x_b0 = (x.to(ar_work_dtype) if (self.use_block_attnres and x.dtype != ar_work_dtype) else x)
+        completed: list[torch.Tensor] = [x_b0] if self.use_block_attnres else []
+        completed_u: Optional[list[torch.Tensor]] = (
+            [_unit_rms_norm(x_b0)] if (self.use_block_attnres and not use_fused_triton_ar) else None
+        )
         partial: Optional[torch.Tensor] = None
         partial_u: Optional[torch.Tensor] = None
 
@@ -747,17 +799,18 @@ class AnchorKDA2(BaseArchitecture):
 
             if self.use_block_attnres:
                 partial = delta_attn if partial is None else (partial + delta_attn)
-                partial_u = _unit_rms_norm(partial)
+                partial_u = None if use_fused_triton_ar else _unit_rms_norm(partial)
                 x_ffn_in = self.ffn_mixers[idx](completed, partial, blocks_u=completed_u, partial_u=partial_u)
                 delta_ffn = blk.ffn(x_ffn_in)
                 partial = partial + delta_ffn
                 if (idx + 1) % self.attnres_block_size == 0 or (idx + 1) == self.n_layers:
                     completed.append(partial)
-                    completed_u.append(_unit_rms_norm(partial))
+                    if completed_u is not None:
+                        completed_u.append(_unit_rms_norm(partial))
                     partial = None
                     partial_u = None
                 else:
-                    partial_u = _unit_rms_norm(partial)
+                    partial_u = None if use_fused_triton_ar else _unit_rms_norm(partial)
             else:
                 x = x + delta_attn
                 x = x + blk.ffn(x)
@@ -784,8 +837,25 @@ class AnchorKDA2(BaseArchitecture):
             state = self.init_state(token.size(0), token.device)
         pos = int(state["pos"])
         x = self.tok_emb(token)
-        completed: list[torch.Tensor] = [x] if self.use_block_attnres else []
-        completed_u: list[torch.Tensor] = [_unit_rms_norm(x)] if self.use_block_attnres else []
+        ar_work_dtype = (
+            torch.get_autocast_dtype("cuda")
+            if (x.is_cuda and torch.is_autocast_enabled("cuda"))
+            else x.dtype
+        )
+        max_cands = 1 + math.ceil(self.n_layers / max(1, self.attnres_block_size))
+        use_fused_triton_ar = (
+            self.use_block_attnres
+            and _HAS_TRITON_ATTNRES
+            and x.is_cuda
+            and max_cands <= MAX_TRITON_C
+            and x.size(-1) <= 4096
+            and ar_work_dtype in (torch.bfloat16, torch.float16, torch.float32)
+        )
+        x_b0 = (x.to(ar_work_dtype) if (self.use_block_attnres and x.dtype != ar_work_dtype) else x)
+        completed: list[torch.Tensor] = [x_b0] if self.use_block_attnres else []
+        completed_u: Optional[list[torch.Tensor]] = (
+            [_unit_rms_norm(x_b0)] if (self.use_block_attnres and not use_fused_triton_ar) else None
+        )
         partial: Optional[torch.Tensor] = None
         partial_u: Optional[torch.Tensor] = None
 
@@ -814,17 +884,18 @@ class AnchorKDA2(BaseArchitecture):
 
             if self.use_block_attnres:
                 partial = delta_attn if partial is None else (partial + delta_attn)
-                partial_u = _unit_rms_norm(partial)
+                partial_u = None if use_fused_triton_ar else _unit_rms_norm(partial)
                 x_ffn_in = self.ffn_mixers[idx](completed, partial, blocks_u=completed_u, partial_u=partial_u)
                 delta_ffn = blk.ffn(x_ffn_in)
                 partial = partial + delta_ffn
                 if (idx + 1) % self.attnres_block_size == 0 or (idx + 1) == self.n_layers:
                     completed.append(partial)
-                    completed_u.append(_unit_rms_norm(partial))
+                    if completed_u is not None:
+                        completed_u.append(_unit_rms_norm(partial))
                     partial = None
                     partial_u = None
                 else:
-                    partial_u = _unit_rms_norm(partial)
+                    partial_u = None if use_fused_triton_ar else _unit_rms_norm(partial)
             else:
                 x = x + delta_attn
                 x = x + blk.ffn(x)
@@ -850,7 +921,7 @@ class AnchorKDA2(BaseArchitecture):
         return float(loss.detach().item())
 
 
-# Pre-registered Stage-1 7-arm matched-init ablation table
+# Pre-registered Stage-1 9-arm matched-init ablation table
 ANCHORKDA2_ARMS: dict[str, dict[str, Any]] = {
     "A0_kimi_base": dict(
         use_block_attnres=False, use_signed_v0=False, use_mla_v0_anchor=False, ssr_prob=0.0,
@@ -896,7 +967,7 @@ def create_anchor_kda2(
     logn_ref_len: int = 1024,
     overrides: Optional[dict[str, Any]] = None,
 ) -> AnchorKDA2:
-    """Deterministic matched-init factory for AnchorKDA-2 arms (`A0..A5b`)."""
+    """Deterministic matched-init factory for AnchorKDA-2 arms (`A0..A7`)."""
     if arm not in ANCHORKDA2_ARMS:
         raise ValueError(f"Unknown arm {arm!r}. Choose from {sorted(ANCHORKDA2_ARMS)}")
     if scale not in SCALE_PRESETS_V2:
