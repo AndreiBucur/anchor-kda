@@ -38,14 +38,14 @@ def _losses(gold, paired=None, *, scaling=False, reference=None, no_pair=False):
     return cells
 
 
-def _lambada(data, n, *, stage=False, footnote=""):
+def _lambada(data, n, *, stage=False):
     require(data.get("n_items", n) == n, "Unexpected LAMBADA sample size")
     # Recover the integer numerator before rounding a published accuracy again.
     hits = data["hits"] if "hits" in data else round(data["exact_acc"] * n)
     require(abs(data["exact_acc"] - hits / n) <= .00005, "LAMBADA accuracy disagrees with hits")
     ppl = data["word_ppl"]
     display = f"{ppl/1000:.1f}k" if stage and ppl > 5000 else f"{ppl:,.0f}"
-    return f"{100 * hits / n:.{1 if stage else 2}f}%{footnote} ({display})"
+    return f"{100 * hits / n:.{1 if stage else 2}f}% ({display})"
 
 
 def stage3(models, rope):
@@ -67,10 +67,9 @@ def stage3(models, rope):
 
     for mode, label in [("native_rope", "TF++ RoPE (Native)"), ("yarn", "TF++ RoPE+YaRN")]:
         losses = _losses(rope["gold_eval_" + mode])
-        lam = _lambada(rope["zeroshot"]["lambada_full"], 5153, stage=True, footnote=r"^\ddagger")
         state = rope["gold_eval_native_rope"]["inference_scaling"]["16384"]["state_mb"]
         # The historical L4 training speed is absent from the released JSON.
-        yield [label, *losses, lam, f"{state:.1f} / 25.1K^*"]
+        yield [label, *losses, "---", f"{state:.1f} / ---"]
 
 
 def scaling(models):

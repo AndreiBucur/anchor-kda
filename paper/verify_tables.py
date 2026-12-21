@@ -8,15 +8,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 
 if __package__:
     from . import table_rows as rows
-    from . import tier_tables
+    from . import revision_rows, tier_tables
 else:
     import table_rows as rows
-    import tier_tables
+    import revision_rows, tier_tables
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -73,6 +74,10 @@ def _expected(main, tier):
     rope = _load("paper/rope_tf_1b.json")
     convex = _load("paper/convex_200m.json")
     return {
+        "context": revision_rows.context(),
+        "needles": revision_rows.needles(),
+        "repetition": revision_rows.repetition(tier=tier),
+        "decode_l4": revision_rows.decode_l4(),
         "stage3": rows.stage3(models, rope),
         "scaling": rows.scaling(models),
         "ablation": rows.ablation(models),
@@ -90,6 +95,10 @@ def _expected(main, tier):
 # Include headers because a changed column label can reverse a result even
 # when the body still agrees byte for byte with the generated numbers.
 HEADINGS = {
+    "context": r"Domain & Documents & \Delta S & \Delta(F-S) & \Delta(R-F) & \Delta R",
+    "needles": r"Seed & Base hits & Signed hits & Base NLL & Signed NLL & \Delta NLL",
+    "repetition": "Scale & Base hits & Bundle hits & Repeated (4235) & Unseen (918) & Total gain",
+    "decode_l4": "Model & Eager tok/s & Absorbed tok/s & Eager MiB & Absorbed MiB & Agreement",
     "stage3": r"Model (Seed) & Code 1K & Code 8K & Code 16K (t) & Eng 8K (t) & LAMB (500) & MiB / tok/s^\dagger",
     "scaling": "Scale/Opt & Model (Seed) & C-1K & C-4K & C-8K & C-16K (t) & E-8K (t) & LAMB (500) & HS",
     "ablation": r"Variant & Code 1K & Code 8K & Code 16K (t) & Eng 8K (t) & S_3 L=64^\dagger & tok/s",
@@ -149,7 +158,12 @@ def _prose(tex, main):
     scores.extend(f"{v:+.5f}" for v in original["signed"]["conditional_block_ci95"])
     scores.append(f"{2/2**len(rows.SEEDS):.2f}")
     scores.extend(f"{original[arm]['share_signed_pct']:.1f}%" for arm in ("static", "convex", "half_tanh"))
-    scores.append(f"{main['detached']['mean_3seed']:.5f}")
+    detached = main["detached"]["mean_3seed"]
+    scores.extend([f"{detached:.5f}", f"{detached-signed:.5f}"])
+    for seed in rows.SEEDS:
+        for domain in ("code", "eng"):
+            rows.require(main["signed"]["seeds"][seed][domain] < main["detached"]["seeds"][seed][domain],
+                         f"Signed vs Detached ordering for {domain}, seed {seed}")
     paragraphs = following("cont200")
     _decimals(paragraphs[0], scores, "Main 200M results")
 
@@ -159,6 +173,37 @@ def _prose(tex, main):
         sensitivity.append(f"{reduction(mask):.3f}%")
     sensitivity.append(f"{reduction('sampled_target'):.3f}%")
     _decimals(paragraphs[1], sensitivity, "Overlap sensitivity")
+
+    trajectory = _load("paper/trajectory.json")
+    steps = trajectory["summary"]["all_windows"]["steps"]
+    deltas = [steps[str(step)]["deltas_vs_baseline"] for step in (1220, 3662, 6103)]
+    expected = [f"{d['detached']['mean_3seed']:+.5f}" for d in deltas]
+    expected.extend(f"{-d['signed']['mean_3seed']:.5f}" for d in deltas)
+    trajectory_para = paragraphs[2].split("\n\n")[0]
+    _decimals(trajectory_para, expected, "Training trajectory")
+
+    late = _load("paper/continuation_results.json")["main"]
+    gaps = [late[b]["5950"]["primary"] - late[d]["5950"]["primary"]
+            for b, d in (("B01", "D01"), ("B03", "D02"))]
+    filtered_last = trajectory["summary"]["full_window_filtered"]["steps"]["6103"]
+    gaps.append(filtered_last["deltas_vs_baseline"]["detached"]["mean_3seed"])
+    _decimals(paragraphs[2].split("\n\n")[1], [f"{gap:.5f}" for gap in gaps], "Late trajectory")
+
+    tokens_per_step = 4 * 8 * 1024
+    stop, total, warmup = 200_000_000 // tokens_per_step, 1_000_000_000 // tokens_per_step, 400
+    progress = (stop - warmup) / (total - warmup)
+    scale = .05 + .95 * (1 + math.cos(math.pi * progress)) / 2
+    logged = _load("paper/option_b_results.json")["meta"]["seed_signatures_step6103"]
+    for seed in rows.SEEDS:
+        signature = trajectory["provenance"]["seed_signatures"][seed]
+        rows.require(math.isclose(logged[seed]["lr_scale"], scale, abs_tol=1e-12)
+                     and logged[seed]["shared_sha256"] == signature["shared_sha256"]
+                     and logged[seed]["batch_sha256"] == signature["batch_sha256_by_step"][str(stop)],
+                     f"Training log disagrees with trajectory or schedule for seed {seed}")
+    schedule = tex.split(r"\paragraph{Matching and schedule.}")[-1].split(r"\begin{table}")[0]
+    for detail in (f"{warmup} warmup steps", f"step {total:,}", f"step {stop:,}",
+                   f"{stop * tokens_per_step:,} tokens", rf"{100*scale:.2f}\% of peak"):
+        rows.require(detail in schedule, f"Learning rate schedule missing {detail}")
 
     factorial = _load("paper/factorial_2x2_200m.json")
     # Use the per-seed precision for interaction and shares, including 94.3498%.
@@ -244,7 +289,6 @@ def main(argv=None):
     except (ValueError, KeyError) as error:
         raise SystemExit(f"[FAIL] {error}") from error
     print(f"[PASS] {len(HEADINGS)} ordered LaTeX tables, selected prose, factorial intervals and exact McNemar tests.")
-    print("[INFO] RoPE training speed is a historical constant, absent from the released JSON.")
 
 
 if __name__ == "__main__":
