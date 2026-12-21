@@ -67,6 +67,20 @@ def _atomic_write_json(path: Path, obj: Any) -> None:
     tmp.replace(path)
 
 
+def _file_sha256(path: Path | None) -> str | None:
+    if path is None or not path.exists():
+        return None
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(8 * 1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _mla_kv_bytes_per_token_per_layer(model: AnchorKDA2, elem_bytes: int = 2) -> int:
+    return int(model.d_kv_latent) * int(elem_bytes)
+
+
 def _shared_weight_sha256(model: torch.nn.Module, ref_keys: Sequence[str]) -> str:
     h = hashlib.sha256()
     sd = model.state_dict()
@@ -264,6 +278,8 @@ def train_and_eval_arm(
     checkpoint_every_evals: int = 1,
     max_segment_wall_s: float | None = None,
     run_post_eval: bool = True,
+    provenance: dict[str, Any] | None = None,
+    base_params: int | None = None,
 ) -> dict[str, Any] | None:
     arm_dir = out_dir / f"{arm}_s{seed}"
     arm_dir.mkdir(parents=True, exist_ok=True)
@@ -290,6 +306,7 @@ def train_and_eval_arm(
 
     start_step = 0
     elapsed_train_s = 0.0
+    prev_peak_vram_gib = 0.0
     curve: list[dict[str, Any]] = []
     batch_prefix_sha: str | None = None
     batch_hasher = hashlib.sha256()
@@ -307,6 +324,7 @@ def train_and_eval_arm(
         opt.load_state_dict(ck["opt"])
         start_step = int(ck["step"])
         elapsed_train_s = float(ck["elapsed_train_s"])
+        prev_peak_vram_gib = float(ck.get("peak_vram_gib", 0.0))
         curve = list(ck["curve"])
         batch_prefix_sha = ck.get("batch_prefix_sha256")
         if ck.get("stream_rng_state") is not None:
@@ -429,6 +447,10 @@ def train_and_eval_arm(
                         "opt": opt.state_dict(),
                         "step": done_step,
                         "elapsed_train_s": elapsed_train_s,
+                        "peak_vram_gib": max(
+                            prev_peak_vram_gib,
+                            round(torch.cuda.max_memory_allocated(device) / (1024**3), 3) if device.type == "cuda" else 0.0,
+                        ),
                         "curve": curve,
                         "batch_prefix_sha256": batch_prefix_sha,
                         "stream_rng_state": stream_rng.bit_generator.state,
@@ -450,9 +472,10 @@ def train_and_eval_arm(
             model.train()
             t_seg = time.perf_counter()
 
-    peak_vram_gib = (
+    cur_peak_vram_gib = (
         round(torch.cuda.max_memory_allocated(device) / (1024**3), 3) if device.type == "cuda" else 0.0
     )
+    peak_vram_gib = max(prev_peak_vram_gib, cur_peak_vram_gib)
 
     # Save stripped weights atomically (delete optimizer resume checkpoint)
     tmp_w = weights_path.with_suffix(".pt.tmp")
@@ -519,6 +542,7 @@ def train_and_eval_arm(
         if multifile_suite is not None:
             mf_out: dict[str, Any] = {}
             for cond, flogn, pp_w in (
+                ("native", False, None),
                 ("fixed_logn", True, None),
                 ("pp_swla_fixed_logn", True, seq_len),
             ):
@@ -530,6 +554,20 @@ def train_and_eval_arm(
             eval_out["multifile_dep"] = mf_out
         print(f"[eval] {arm} s{seed} post-eval complete.", flush=True)
 
+    from rung15 import sota_2026_models as _sota
+
+    base_model_kv_bpt = _mla_kv_bytes_per_token_per_layer(model, elem_bytes=2)
+    prov = dict(provenance or {})
+    prov.update({
+        "torch_version": torch.__version__,
+        "device_type": device.type,
+        "gpu_name": torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
+        "dtype": str(amp_dtype) if amp_dtype is not None else "fp32",
+        "fla_chunk_kda_active": bool(getattr(_sota, "_HAS_FLA_KDA", False)),
+        "mla_kv_bytes_per_tok_per_layer_bf16": base_model_kv_bpt,
+        "mla_kv_bytes_overhead": 0,
+    })
+
     record = {
         "arm": arm,
         "config": ANCHORKDA2_ARMS[arm],
@@ -537,8 +575,10 @@ def train_and_eval_arm(
         "scale": scale,
         "seed": seed,
         "params": n_params,
+        "extra_params": (n_params - base_params) if base_params is not None else None,
         "shared_sha256": shared_sha,
         "batch_prefix_sha256": batch_prefix_sha or batch_hasher.hexdigest()[:16],
+        "provenance": prov,
         "total_steps": total_steps,
         "total_tokens": total_steps * tokens_per_step,
         "train_wall_s": round(elapsed_train_s, 2),
@@ -621,7 +661,19 @@ def main(argv: list[str] | None = None) -> None:
         else:
             mf_suite = None
 
-    ref_keys = sorted(create_anchor_kda2("A0_kimi_base", args.scale, seed=42).state_dict().keys())
+    base_ref = create_anchor_kda2("A0_kimi_base", args.scale, seed=42)
+    ref_keys = sorted(base_ref.state_dict().keys())
+    base_params = sum(p.numel() for p in base_ref.parameters())
+    del base_ref
+
+    prov_cache: dict[str, Any] = {
+        "train_bin_sha256": _file_sha256(args.train_bin),
+        "pool_sha256": _file_sha256(args.pool_npz),
+        "hold200_code_sha256": _file_sha256(args.hold_dir / "code.npz") if args.hold_dir is not None else None,
+        "hold200_eng_sha256": _file_sha256(args.hold_dir / "eng.npz") if args.hold_dir is not None else None,
+        "multifile_sha256": _file_sha256(args.multifile_json),
+    }
+
     summary: dict[str, Any] = {"stage": args.stage, "scale": args.scale, "runs": {}}
     for seed in args.seeds:
         for arm in args.arms:
@@ -649,6 +701,8 @@ def main(argv: list[str] | None = None) -> None:
                 dry_run=args.dry_run,
                 checkpoint_every_evals=args.checkpoint_every_evals,
                 max_segment_wall_s=args.max_segment_wall_s,
+                provenance=prov_cache,
+                base_params=base_params,
             )
             if rec is None:
                 print("[PAUSED_FOR_TOKEN_REFRESH] Resume cleanly with the same command.", flush=True)

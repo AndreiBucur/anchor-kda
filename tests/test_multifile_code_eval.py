@@ -97,6 +97,21 @@ def test_build_and_evaluate_multifile_suite_cpu(tmp_path):
     sym = res["cross_file_symbol"]["256"]
     p4 = res["cross_file_patch4"]["256"]
     assert sym["n_cases"] == 4 and len(sym["real_item_hits"]) == 4
+    assert len(sym["real_first_item_hits"]) == 4 and len(sym["swapped_first_item_hits"]) == 4
     assert p4["n_cases"] == 4 and len(p4["norm_item_hits"]) == 4
+    assert len(p4["raw_item_margins"]) == 4 and len(p4["norm_item_margins"]) == 4
     assert 0.0 <= sym["real_exact_acc"] <= 1.0
     assert 0.0 <= p4["norm_acc"] <= 1.0
+
+    # Verify duplicate-definition capping when n_cases_per_len > len(defs)
+    capped = build_multifile_suite(
+        val_bin,
+        train_bin,
+        eval_lens=(256,),
+        depths=(0.1, 0.5, 0.9),
+        n_cases_per_len=50,
+        allow_duplicate_defs=False,
+        seed=42,
+    )
+    fnames = [c.func_name for c in capped["symbol_cases"]["256"]]
+    assert len(fnames) == capped["meta"]["n_clean_defs"] == len(set(fnames))

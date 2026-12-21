@@ -33,8 +33,12 @@ def test_matched_init_shared_weights_and_step0_identity():
         lg0 = models["A0_kimi_base"](tokens)[0]
         lg1 = models["A1_signed_v0"](tokens)[0]
         lg5b = models["A5b_base_ssr"](tokens)[0]
+        lg6 = models["A6_fast_dual_ssr"](tokens)[0]
+        lg7 = models["A7_fast_dual_nossr"](tokens)[0]
         torch.testing.assert_close(lg0, lg1, atol=0.0, rtol=0.0)
         torch.testing.assert_close(lg0, lg5b, atol=0.0, rtol=0.0)
+        torch.testing.assert_close(lg0, lg6, atol=0.0, rtol=0.0)
+        torch.testing.assert_close(lg0, lg7, atol=0.0, rtol=0.0)
 
         lg2 = models["A2_block_attnres"](tokens)[0]
         lg3 = models["A3_attnres_signed_v0"](tokens)[0]
@@ -216,6 +220,8 @@ def test_anchor_kda2_colab_memmap_and_exact_resume_parity(tmp_path):
         run_post_eval=False,
     )
     assert rec_part["batch_prefix_sha256"] == rec_full["batch_prefix_sha256"]
+    assert rec_full["provenance"]["mla_kv_bytes_overhead"] == 0
+    assert "torch_version" in rec_full["provenance"] and "fla_chunk_kda_active" in rec_full["provenance"]
 
     # Now explicitly verify MuonAdamW + RNG resume bit-exactness from step 3 -> step 6:
     from rung15.test_muon_ablation import MuonAdamW

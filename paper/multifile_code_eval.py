@@ -281,7 +281,8 @@ def build_multifile_suite(
     *,
     eval_lens: Sequence[int] = (4096, 8192, 16384),
     depths: Sequence[float] = (0.1, 0.5, 0.9),
-    n_cases_per_len: int = 36,
+    n_cases_per_len: int = 27,
+    allow_duplicate_defs: bool = False,
     seed: int = 20261220,
 ) -> dict[str, Any]:
     """Build deterministic 0%-overlap MultiFile-Dep-16K symbol + 4-way patch suites."""
@@ -290,6 +291,7 @@ def build_multifile_suite(
     defs, distractors = extract_heldout_defs(clean_docs, enc)
     if len(defs) < 6:
         raise ValueError(f"Need at least 6 clean held-out definitions, found {len(defs)}")
+    effective_n = int(n_cases_per_len) if allow_duplicate_defs else min(int(n_cases_per_len), len(defs))
 
     rng = random.Random(seed)
     symbol_cases: dict[str, list[SymbolCase]] = {}
@@ -298,7 +300,7 @@ def build_multifile_suite(
     for L in eval_lens:
         s_list: list[SymbolCase] = []
         p_list: list[Patch4Case] = []
-        for idx in range(n_cases_per_len):
+        for idx in range(effective_n):
             d = defs[idx % len(defs)]
             swap_d = defs[(idx + 1) % len(defs)]
             depth = float(depths[idx % len(depths)])
@@ -396,7 +398,8 @@ def build_multifile_suite(
             "screened_against_train": train_bin is not None,
             "eval_lens": list(eval_lens),
             "depths": list(depths),
-            "n_cases_per_len": int(n_cases_per_len),
+            "n_cases_per_len": effective_n,
+            "unique_defs_only": not allow_duplicate_defs,
             "seed": int(seed),
             "bpe_boundary_exact": True,
             "defs_summary": [asdict(x) for x in defs[:20]],
@@ -495,7 +498,9 @@ def evaluate_multifile_suite(
             "swapped_mean_nll": round(s_nll, 6),
             "counterfactual_nll_gain": round(s_nll - r_nll, 6),
             "real_item_hits": real_hits,
+            "real_first_item_hits": real_first_hits,
             "swapped_item_hits": swap_hits,
+            "swapped_first_item_hits": swap_first_hits,
             "real_item_nlls": real_nlls,
             "swapped_item_nlls": swap_nlls,
         }
@@ -505,6 +510,7 @@ def evaluate_multifile_suite(
     # 2. 4-way cross-file bug-patch choice (chance = 25%)
     for ls, cases in suite["patch4_cases"].items():
         raw_hits, norm_hits = [], []
+        raw_margins, norm_margins = [], []
         for c in cases:
             scores_raw, scores_norm = [], []
             for opt in c.option_ids:
@@ -520,6 +526,10 @@ def evaluate_multifile_suite(
                 del seq, lg, pos_lg, logp
             raw_hits.append(int(int(np.argmax(scores_raw)) == c.correct_idx))
             norm_hits.append(int(int(np.argmax(scores_norm)) == c.correct_idx))
+            best_wrong_raw = max(s for j, s in enumerate(scores_raw) if j != c.correct_idx)
+            best_wrong_norm = max(s for j, s in enumerate(scores_norm) if j != c.correct_idx)
+            raw_margins.append(round(float(scores_raw[c.correct_idx] - best_wrong_raw), 6))
+            norm_margins.append(round(float(scores_norm[c.correct_idx] - best_wrong_norm), 6))
 
         n = len(cases)
         out["cross_file_patch4"][ls] = {
@@ -531,8 +541,12 @@ def evaluate_multifile_suite(
             "norm_hits": sum(norm_hits),
             "norm_acc": round(sum(norm_hits) / n, 6),
             "norm_ci95": clopper_pearson_ci95(sum(norm_hits), n),
+            "raw_mean_margin": round(float(np.mean(raw_margins)), 6),
+            "norm_mean_margin": round(float(np.mean(norm_margins)), 6),
             "raw_item_hits": raw_hits,
             "norm_item_hits": norm_hits,
+            "raw_item_margins": raw_margins,
+            "norm_item_margins": norm_margins,
         }
         if device.type == "cuda":
             torch.cuda.empty_cache()

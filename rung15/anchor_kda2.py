@@ -873,6 +873,12 @@ ANCHORKDA2_ARMS: dict[str, dict[str, Any]] = {
     "A5b_base_ssr": dict(
         use_block_attnres=False, use_signed_v0=False, use_mla_v0_anchor=False, ssr_prob=0.5,
     ),
+    "A6_fast_dual_ssr": dict(
+        use_block_attnres=False, use_signed_v0=True, use_mla_v0_anchor=True, ssr_prob=0.5,
+    ),
+    "A7_fast_dual_nossr": dict(
+        use_block_attnres=False, use_signed_v0=True, use_mla_v0_anchor=True, ssr_prob=0.0,
+    ),
 }
 
 SCALE_PRESETS_V2: dict[str, dict[str, Any]] = {
