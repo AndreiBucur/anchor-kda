@@ -62,8 +62,9 @@ class _BlockWeightedSum(torch.autograd.Function):
         saved = ctx.saved_tensors
         weights = saved[0]
         cands = saved[1:]
+        acc_dtype = torch.promote_types(grad_out.dtype, torch.float32)
         grad_w = torch.stack(
-            [(grad_out * c).sum(dim=-1, dtype=torch.float32).to(weights.dtype) for c in cands],
+            [(grad_out * c).sum(dim=-1, dtype=acc_dtype).to(weights.dtype) for c in cands],
             dim=0,
         )
         grad_cands = tuple(grad_out * weights[i].unsqueeze(-1) for i in range(len(cands)))
@@ -102,9 +103,10 @@ class BlockAttnResMixer(nn.Module):
         else:
             norm_cands = [_unit_rms_norm(c) for c in candidates]
         dtype = candidates[0].dtype
-        q_eff = (self.query.float() * self.key_norm.weight.float()).to(dtype)
+        acc_dtype = torch.promote_types(dtype, torch.float32)
+        q_eff = (self.query.to(acc_dtype) * self.key_norm.weight.to(acc_dtype)).to(dtype)
         logits = torch.stack([torch.matmul(u, q_eff) for u in norm_cands], dim=0)
-        weights = torch.softmax(logits.float(), dim=0).to(dtype)
+        weights = torch.softmax(logits.to(acc_dtype), dim=0).to(dtype)
         return _BlockWeightedSum.apply(weights, *candidates)
 
 
