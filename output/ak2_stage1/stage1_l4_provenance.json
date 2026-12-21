@@ -1,0 +1,10 @@
+{
+  "gpu_name": "NVIDIA L4",
+  "torch_version": "2.14.1+cu130",
+  "HAS_FLA_KDA": true,
+  "train_bin_sha256": "968125289c2a468b4993aabbd959c8ad3235c73076be5e6bcc7e4a3e7fc0fb1f",
+  "pool_npz_sha256": "22ed08f0e1282235a6e7b3f01cd4bdc44a119881a412dc2fed534a450f25d55b",
+  "hold200_code_sha256": "2be5f504a082b3dd577b001af3dccdd25e3add27083883e33f37f65eb8f4c614",
+  "hold200_eng_sha256": "d8938f9168066a44618d53016c3554b71714ff536600a13a891a9c6a940eb98a",
+  "multifile_sha256": "9b3a47371f20b4ad7b5ca02842b7dcaffb632d1bf6bac693079a6cc981fea72c"
+}

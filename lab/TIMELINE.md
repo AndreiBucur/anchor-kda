@@ -198,6 +198,18 @@ All three open holes in the AnchorKDA preprint were closed on a Colab NVIDIA L4 
 - **0%-overlap validation-only 16K (`18` Python, `7` English) + fixed `>1K` foreign-prefix control (10 checkpoints):** All `40/40` cells show genuine `>1K` context usage (`foreign − real > 0`). All three 200M signed-only seeds beat baseline on 16K Python under fixed Log-$N$ (`-0.0344 [-0.0485, -0.0214]`). Crucially, exact 3-way decomposition proves signed/Anchor's 16K gain comes from 1K modeling + `>1K` drift resistance (`12/12` contrasts), NOT extra `>1K` semantic extraction.
 - **3-seed 200M signed-only SWLA NIAH (`B01–B06`, 270 cases/len):** Near-floor exact match (`<=4.8%`), dominated by single-seed variance. Adding training-free SWLA on top of `fixed_logn` consistently worsens signed-only NLL (`+0.49` to `+0.93` nats, `3/3` seeds worse at 4K & 16K; `0/270` vs `10/270` at 8K `p=0.002` and `5/270` at 16K `p=0.0625`), confirming that signed `v_0` gates conflict with unadapted zero-state window resets.
 
+## 21 December 2026 · AnchorKDA-2 Stage 1 Wave 1 (4-Arm Causal Ladder + Fused Triton BlockAttnRes, ~31.8 CU, independently audited)
+
+[A0](../output/ak2_stage1/A0_kimi_base_s42_result.json) · [A5b](../output/ak2_stage1/A5b_base_ssr_s42_result.json) · [A6](../output/ak2_stage1/A6_fast_dual_ssr_s42_result.json) · [A5](../output/ak2_stage1/A5_anchorkda2_ssr_s42_result.json) · [Provenance](../output/ak2_stage1/stage1_l4_provenance.json) · [Triton Kernel](../rung15/triton_attnres.py) · [Analyzer](../paper/analyze_anchor_kda2.py)
+
+Completed the first 4 matched-init 68M/200M-token Stage 1 arms on one Colab NVIDIA L4 (`shared_sha256` & `batch_prefix_sha256` identical across all 4 arms, 0 NaNs, independently audited by adversarial subagents):
+- **Clean 4-arm decomposition (`A0 -> A5b (+SSR) -> A6 (+DualAnchor) -> A5 (+BlockAttnRes)`):**
+  - `SSR=0.5` alone (`A5b - A0`) genuinely decouples MLA from KDA (within-arm `PP-SWLA` improves 16K NIAH across all depths: `-0.429 nats`, `82/90` wins, `p=4.9e-15`; LOO-robust `native` 16K Python `d(Real-Fgn) = -0.0218, p=0.014`), **but imposes a heavy tax everywhere else**: `+0.00231` FW-clean 1K bpb, `+0.02461` 16K Python `fixed_logn` via severe `Fgn-1K` foreign-prefix dilution (`+0.0285, p=0.0012`), and `+0.40–0.43` nats worse 8K `MultiFile-Dep`.
+  - `DualAnchor | SSR` (`A6 - A5b`) recovers `-0.01741` FW-clean 1K (`-17.5%` steady wall-clock vs `A5b`, **`-13.1%` steady / `-14.6%` raw wall-clock vs `A0`** at `+4.1%` step time & `+0.21 GiB` VRAM) and halves SSR's 16K `Fgn-1K` blowup (`-0.0150/-0.0230`), but without `BlockAttnRes` it pulls capacity back into KDA and reverses `A5b`'s `PP-SWLA` NIAH synergy (`+0.123` at 16K).
+  - `BlockAttnRes | DualAnchor+SSR` (`A5 - A6`) adds another `-0.00704` FW-clean 1K (total `-0.02214`, `-2.10%`, `-20.1%` fewer tokens to `A0` loss), eliminates the remaining half of SSR's 16K Python `Fgn-1K` penalty (`-0.0171, p=0.012`, recovering `0.6864` vs `A0` `0.7106`), and hits `3/90` (`5.94` NLL, `PP-Fix -0.155 p=0.0035`) on 16K NIAH (single-seed caveat: multi-seed required given historical 3–4 nat seed variance).
+- **Fused Triton `BlockAttnRes` kernel (`rung15/triton_attnres.py`):** Replaced eager PyTorch mixers (`+27.0%` step time, `+2.01 GiB` VRAM, which wiped out `A5`'s token savings in wall-clock) with a single-pass persistent-CTA Triton forward/backward kernel (`1.5e-6–4.2e-6` fp32 CUDA parity, `6.3x` faster standalone). End-to-end 68M L4 `A5` step overhead dropped from **`+27.0%` to `+7.92%`** (`21.1K` vs `22.8K tok/s`) and peak VRAM dropped **`-1.62 GiB`** (`13.41 -> 11.79 GiB`), projecting **`-13.7%` steady-state wall-clock savings** for `A5`.
+- **Next:** Complete Stage 1 Wave 2 (`A4_dual_anchor`, `A2_block_attnres`, `A3_attnres_signed_v0`, `A7_fast_dual_nossr` with `ssr_prob=0.0` + fused Triton `BlockAttnRes`), apply kill gates, then run Stage 2 (3-seed confirmation) and Stage 3 (scale-up).
+
 ## Before running a new experiment
 
 1. Search this timeline, the [knowledge notes](knowledge.md), and the [ledger](ledger.jsonl) by model, hypothesis and intervention. Older scale studies are stored in the linked result files and may lack individual ledger entries. Ledger entries include diagnostics, branches and overhead. Their count is not a count of independent studies.
@@ -213,4 +225,4 @@ All three open holes in the AnchorKDA preprint were closed on a Colab NVIDIA L4 
 - **Should we repeat the training-only, delayed or gradient-agreement screens?** No unchanged repeat is indicated. The sign rule lost to blocking 6/6 in the timing study. Revisit only with a new mechanism, different regime or independent replication target.
 - **Can a general method be claimed?** The earlier KDA effect is credible within its experiment. A reproducible advantage across architectures and budgets remains open.
 
-<!-- ledger-through: level1_swla_niah_200m_signed -->
+<!-- ledger-through: ak2_triton_block_attnres_l4_bench -->
