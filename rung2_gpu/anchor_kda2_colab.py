@@ -376,6 +376,13 @@ def train_and_eval_arm(
         opt.step()
 
         done_step = step + 1
+        if not dry_run and done_step % 100 == 0 and done_step % eval_every != 0 and done_step != total_steps:
+            seg_dt = time.perf_counter() - t_seg
+            print(
+                f"[{arm} s{seed}] step {done_step:5d}/{total_steps} | "
+                f"train_loss={step_loss:.4f} | seg={seg_dt:.0f}s",
+                flush=True,
+            )
         if done_step % eval_every == 0 or done_step == total_steps:
             if device.type == "cuda":
                 torch.cuda.synchronize(device)
@@ -462,6 +469,7 @@ def train_and_eval_arm(
     model.eval()
     eval_out: dict[str, Any] = {}
     if run_post_eval:
+        print(f"[eval] {arm} s{seed} running hold200...", flush=True)
         h200_full = eval_packed_val_bpb(
             model, hold_code, hold_eng, device, amp_dtype,
             max_windows=len(hold_code), target_len=min(512, seq_len // 2),
@@ -470,6 +478,7 @@ def train_and_eval_arm(
         )
         eval_out["hold200_full"] = h200_full
         eval_out.update(_apply_hold200_clean_subsets(h200_full))
+        print(f"[eval] {arm} s{seed} hold200_full mean={h200_full['mean']:.5f}", flush=True)
 
         if pool_code is not None and pool_eng is not None:
             sdoc: dict[str, Any] = {}
@@ -479,6 +488,7 @@ def train_and_eval_arm(
                 ("fixed_logn", True, None),
                 ("pp_swla_fixed_logn", True, seq_len),
             ):
+                print(f"[eval] {arm} s{seed} clean_single_doc ({cond})...", flush=True)
                 model.set_inference_controls(fixed_logn=flogn, pp_swla_window=pp_w, clear_pp_swla=(pp_w is None))
                 sdoc[cond] = eval_clean_single_doc(
                     model, pool_code, pool_eng, device, amp_dtype,
@@ -498,6 +508,7 @@ def train_and_eval_arm(
             ("fixed_logn", True, None),
             ("pp_swla_fixed_logn", True, seq_len),
         ):
+            print(f"[eval] {arm} s{seed} niah ({cond})...", flush=True)
             niah_out[cond] = eval_niah_ak2(
                 model, vocab_size, device, amp_dtype,
                 eval_lens=niah_lens, n_cases=niah_n,
@@ -511,11 +522,13 @@ def train_and_eval_arm(
                 ("fixed_logn", True, None),
                 ("pp_swla_fixed_logn", True, seq_len),
             ):
+                print(f"[eval] {arm} s{seed} multifile_dep ({cond})...", flush=True)
                 model.set_inference_controls(fixed_logn=flogn, pp_swla_window=pp_w, clear_pp_swla=(pp_w is None))
                 mf_out[cond] = evaluate_multifile_suite(
                     lambda tok: model.forward_sequence(tok)[0], multifile_suite, device, amp_dtype,
                 )
             eval_out["multifile_dep"] = mf_out
+        print(f"[eval] {arm} s{seed} post-eval complete.", flush=True)
 
     record = {
         "arm": arm,
