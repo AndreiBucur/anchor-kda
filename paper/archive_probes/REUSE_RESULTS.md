@@ -78,7 +78,7 @@ The most defensible new hypothesis is that, for these KDA hybrids, making the cu
 
 ## Methods and reproduction
 
-An optional offline review package (build locally via `python3 paper/reviewer_package.py`) includes the manuscript, protocol notes, individual score arrays, file hashes and a [standard-library checker](../verify_feedback.py). Extract it and run `python3 verify_feedback.py` from its folder. This independently recomputes headline comparisons from the recorded scores. Retraining and the document bootstrap require the separate project code.
+An optional offline review package (build locally via `python3 -m paper.archive_probes.reviewer_package`) includes the manuscript, protocol notes, individual score arrays, file hashes and a [standard-library checker](../verify_feedback.py). Extract it and run `python3 verify_feedback.py` from its folder. This independently recomputes headline comparisons from the recorded scores. Retraining and the document bootstrap require the separate project code.
 
 [Training scores 0](reuse_0.json) · [Training scores 1](reuse_1.json) · [Constant multiplier confirmation 0](steady_0.json) · [Confirmation 1](steady_1.json) · [Depth](depth_scores.json) · [Source content](taps_scores.json) · [Coefficient audit](tap_weights.json) · [Analysis](reuse_results.py) · [Summary](reuse_summary.json) · [Confirmation summary](steady_summary.json)
 
@@ -88,14 +88,14 @@ An optional offline review package (build locally via `python3 paper/reviewer_pa
 - Rebuild summary files with the following commands. Use the same project dependencies as the earlier [checkpoint study](ROUTE_RESULTS.md). The optional `--rebuild` on the reuse and steady analysis modules also checks cached training inputs and initialization. The expanded PDF uses ReportLab and local Arial and Georgia fonts.
 
 ```sh
-python3 -m paper.reuse_results
-python3 -m paper.steady_results
-python3 -m paper.local_results
-python3 -m paper.reuse_tables > paper/REUSE_TABLES.md
-python3 -m paper.route_paper --expanded
+python3 -m paper.archive_probes.reuse_results
+python3 -m paper.archive_probes.steady_results
+python3 -m paper.archive_probes.local_results
+python3 -m paper.archive_probes.reuse_tables > paper/archive_probes/REUSE_TABLES.md
+python3 -m paper.archive_probes.route_paper --expanded
 python3 -m pytest -q tests/test_reuse.py tests/test_replica.py
 ```
 
-For a fresh experiment in a separate working copy with the original caches, collect data via `python3 -m paper.reuse_data code` and `python3 -m paper.reuse_data eng`. Verify hashes before scoring. The training modules [reuse_probe](reuse_probe.py), [steady_probe](steady_probe.py) and [local_probe](local_probe.py) each take worker 0 and 1. The archived model probes [depth_probe](depth_probe.py), [taps_probe](taps_probe.py) and [tap_weights](tap_weights.py) take no arguments. Add `--second` when running the two local_probe workers for the second-panel current-only check. Run with `python3 -m paper.MODULE` using the respective module name. Preserve the existing files in the original working copy. Training and scoring resume saved results if present.
+For a fresh experiment in a separate working copy with the original caches, collect data via `python3 -m paper.archive_probes.reuse_data code` and `python3 -m paper.archive_probes.reuse_data eng`. Verify hashes before scoring. The training modules [reuse_probe](reuse_probe.py), [steady_probe](steady_probe.py) and [local_probe](local_probe.py) each take worker 0 and 1. The archived model probes [depth_probe](depth_probe.py), [taps_probe](taps_probe.py) and [tap_weights](tap_weights.py) take no arguments. Add `--second` when running the two local_probe workers for the second-panel current-only check. Run with `python3 -m paper.archive_probes.MODULE` using the respective module name. Preserve the existing files in the original working copy. Training and scoring resume saved results if present.
 
 **68M status.** The [third-pair protocol](REPLICA_DESIGN.md), [training job](../../rung2_gpu/replicate_feedback.py) and [Secure Cloud transfer code](../../rung2_gpu/secure_replica.py) were prepared. Two synthetic CPU training paths, a local data packaging check and duration-limit tests passed. No live cloud launch or GPU training occurred. The one-use credential used by previous launches was unavailable for a new job. GPU behavior is unverified. The $25 run remains on hold.

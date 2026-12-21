@@ -1,5 +1,7 @@
 # Rung 1 Report — Fairness, Generalization, Real Python Code, Capacity Wall & Scaling Slopes
 
+> **Historical Note (8 December 2026):** This report preserves the early local Apple M1 prototyping phase that preceded the GPU language-modeling study. Its exploratory Rung-1 conclusions and "Blueprint for Rung 2" below were superseded by the Kimi-KDA / AnchorKDA GPU experiments in [`paper/anchor_kda.pdf`](../paper/anchor_kda.pdf), [`paper/KDA_EVIDENCE.md`](../paper/KDA_EVIDENCE.md), and [`rung2_gpu/README.md`](../rung2_gpu/README.md). See [`rung1/README.md`](README.md) for active runtime imports from this directory.
+
 Rung 0 (`bench/`, `baselines/`) remained **100% frozen**. Every experiment below lives in `rung1/` with machine-readable logs (`test1_jitter_results.json`, `test3_real_python_results.json`, `test4_capacity_wall_results.json`, `test5_scaling_results.json`).
 
 ---
@@ -54,6 +56,5 @@ Rung 0 (`bench/`, `baselines/`) remained **100% frozen**. Every experiment below
 
 ---
 
-## Clear Blueprint for Rung 2 (~$50 Cloud GPU Proof)
-- **Winning Scalable Architecture:** **`NEXUS-4.1-Hybrid (3:1)`** (`rung15/models.py`: 3× Chunkwise-32 Event-Gated Key-Latch + 4-tap SiLU Syntax Conv + Unitary-Torus WY DeltaNet + 1× Middle-Sandwiched Hybrid-Slope QK-Norm Attention).
-- **Ready-to-Run GPU Kit:** See `rung2_gpu/README.md` for the 1-command H100/A100 `bf16` + `torch.compile` launch plan (~50M–125M params on The Stack v2 / StarCoder + SWE/bash traces, ~$40–$50 total).
+## Historical Blueprint for Rung 2 (Superseded — 8 Dec 2026)
+- **Local M1 Candidate at End of Rung 1:** **`NEXUS-4.1-Hybrid (3:1)`** (`rung15/models.py`: 3× Chunkwise-32 Event-Gated Key-Latch + 4-tap SiLU Syntax Conv + Unitary-Torus WY DeltaNet + 1× Middle-Sandwiched Hybrid-Slope QK-Norm Attention). Later M1 and GPU comparisons pivoted to 3:1 Kimi-KDA / AnchorKDA hybrids; see [`lab/TIMELINE.md`](../lab/TIMELINE.md) and [`rung2_gpu/README.md`](../rung2_gpu/README.md) for the actual GPU training suite and audited results.

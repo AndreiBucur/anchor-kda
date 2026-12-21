@@ -383,7 +383,7 @@ def main() -> None:
             print(f"[eval_suite] Skipping --hard-eval (requires 4096 local BPE vocab, got {meta_vocab})")
         else:
             from rung1.bpe_tokenizer import FastByteBPE
-            from rung15.hard_eval_suite import run_hard_eval_for_model
+            from rung15.archive.hard_eval_suite import run_hard_eval_for_model
 
             tok = FastByteBPE.train_or_load(4096)
             print(f"[eval_suite] Running 4-pillar non-saturated hard_eval_suite (adapt_steps={args.hard_adapt_steps})...")

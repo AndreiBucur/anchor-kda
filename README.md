@@ -67,6 +67,22 @@ with torch.inference_mode():
 
 Load trained weights before constructing the [decoder](fast_decode.py), which takes a snapshot of the projections. For the matched training procedure, see [model initialization and training](rung2_gpu/run_tier_b.py) and the [gate implementation](rung15/nexus7_kda.py).
 
+## Repository layout
+
+Active Paper 1 artifacts sit alongside preserved historical directories. The `rung1/`, `rung15/`, and `rung2_gpu/` package names are kept intact so SHA-256-pinned evaluation and audit scripts ([`paper/tier_a_causal_suite.py`](paper/tier_a_causal_suite.py), [`output/audit-6533737/`](output/audit-6533737/README.md)) remain directly runnable without altering recorded digests.
+
+| Path | Role |
+|---|---|
+| [`paper/`](paper/README.md) | 12-page [PDF](paper/anchor_kda.pdf), LaTeX source, [Figure 1](paper/figures/trajectory.png), offline verifiers, committed JSON logs, and archived companion probes ([`paper/archive_probes/`](paper/archive_probes/README.md)) |
+| [`anchor_kda.py`](anchor_kda.py), [`fast_decode.py`](fast_decode.py) | Paper model factories (`AnchorKDA`, `AnchorGDN`) and exact fused/absorbed decode engine |
+| [`rung2_gpu/`](rung2_gpu/README.md) | GPU training suites (matched 200M controls and earlier Stage 2–5 runs), evaluators, and committed stage logs |
+| [`rung15/`](rung15/README.md) | Active core PyTorch modules (`nexus7_kda.py`, `sota_2026_models.py`, `fast_ops.py`, `models.py`, `test_muon_ablation.py`), plus archived early M1 prototypes in [`rung15/archive/`](rung15/archive/README.md) |
+| [`rung1/`](rung1/README.md) | Archived local M1 stress tests plus the shared FP32-accumulated `RMSNorm` helper (`rung1/baselines_2026/gated_deltanet.py`) |
+| [`output/`](output/README.md) | Frozen pre-revision audit (`audit-6533737/`, `SHA256SUMS`-verified), post-fix numerical replay (`revision-b028f95/`), and archived companion PDFs |
+| [`lab/`](lab/README.md) | Chronological research timeline, append-only experiment ledger, and technical notes |
+| [`scripts/`](scripts/verify_paper.sh), [`tests/`](tests/) | Offline paper verification entry point (`scripts/verify_paper.sh`) and unit/causality/packaging test suite |
+| `bench/`, `baselines/`, [`islands/`](islands/README.md), [`program.md`](program.md) | Frozen Rung-0 synthetic benchmark harness, locked baselines, and early paradigm prototypes that preceded the GPU language-modeling study |
+
 ## Citation & License
 
 ```bibtex

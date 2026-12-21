@@ -45,11 +45,6 @@ import torch.nn.functional as F
 
 from bench.protocol import ArchConfig, BaseArchitecture
 from rung1.baselines_2026.transformer_nope_lora import create_model as mk_tf
-from rung15.ablation_nexus42 import NEXUS42Hybrid
-from rung15.nexus5_lab.nexus5_fusion import NEXUS5Fusion
-from rung15.nexus5_lab.nexus5_kda import NEXUS5KDA
-from rung15.nexus6_lab.variant_6b_momentum_kda import NEXUS6BMomentumKDA
-from rung15.nexus6_lab.variant_6c_ttt_nonlinear_kda import NEXUS6CTttKda
 from rung15.nexus7_kda import NEXUS7KDA
 from rung15.sota_2026_models import DeepSeekMLA, KimiKDAHybrid
 from rung15.test_muon_ablation import MuonAdamW
@@ -110,20 +105,30 @@ def build_arch(
     if arch == "anchor_gdn":
         return AnchorGDNHybrid(cfg)
     if arch == "nexus5":
+        from rung15.archive.nexus5_lab.nexus5_fusion import NEXUS5Fusion
+
         return NEXUS5Fusion(cfg)
     if arch == "nexus5_kda":
+        from rung15.archive.nexus5_lab.nexus5_kda import NEXUS5KDA
+
         return NEXUS5KDA(cfg)
     if arch == "nexus7_kda":
         return NEXUS7KDA(cfg)
     if arch == "nexus6b":
+        from rung15.archive.nexus6_lab.variant_6b_momentum_kda import NEXUS6BMomentumKDA
+
         return NEXUS6BMomentumKDA(cfg)
     if arch == "nexus6c":
+        from rung15.archive.nexus6_lab.variant_6c_ttt_nonlinear_kda import NEXUS6CTttKda
+
         return NEXUS6CTttKda(cfg)
     if arch == "kda":
         return KimiKDAHybrid(cfg)
     if arch == "mla":
         return DeepSeekMLA(cfg)
     if arch in ("nexus", "gdn"):
+        from rung15.archive.ablation_nexus42 import NEXUS42Hybrid
+
         return NEXUS42Hybrid(cfg)
     raise ValueError(
         f"Unknown --arch {arch}; expected nexus7_kda, nexus5_kda, kda, qwen_gdn, transformer, mla, gdn, tf, nexus5, nexus6b, nexus6c, or nexus"

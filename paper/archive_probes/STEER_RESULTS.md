@@ -75,17 +75,17 @@ Every fit used 520,604 trainable parameters, 240 MuonAdamW updates, 61,440 targe
 
 Reported two-sided 95% Student intervals use seven degrees of freedom for eight starts and five for the six-start control. The intervals are unadjusted. The success rules use the bounds in the written protocols. The 0.010 bits-per-byte tolerance was inherited from earlier studies and may be large relative to the gain from the shortcut. Passing it cannot establish zero quality loss. All estimates are for short training in this one small hybrid.
 
-[Training](steer_probe.py) · [Analysis](steer_results.py) · [Table generation](steer_tables.py) · [Tests](../../tests/test_steer.py) *(build optional verification package locally via `python3 paper/reviewer_package.py`)*
+[Training](steer_probe.py) · [Analysis](steer_results.py) · [Table generation](steer_tables.py) · [Tests](../../tests/test_steer.py) *(build optional verification package locally via `python3 -m paper.archive_probes.reviewer_package`)*
 
 With the previous project caches, run the following from the project root. Completed fits are reused. The offline package recomputes headline statistics from recorded window scores using standard Python. It does not retrain the networks.
 
 ```sh
-python3 -m paper.steer_probe 0
-python3 -m paper.steer_probe 1
-python3 -m paper.steer_results
-python3 -m paper.steer_probe 0 --repeat
-python3 -m paper.steer_probe 1 --repeat
-python3 -m paper.steer_results --repeat
-python3 -m paper.steer_tables
+python3 -m paper.archive_probes.steer_probe 0
+python3 -m paper.archive_probes.steer_probe 1
+python3 -m paper.archive_probes.steer_results
+python3 -m paper.archive_probes.steer_probe 0 --repeat
+python3 -m paper.archive_probes.steer_probe 1 --repeat
+python3 -m paper.archive_probes.steer_results --repeat
+python3 -m paper.archive_probes.steer_tables
 python3 -m pytest -q tests/test_steer.py
 ```

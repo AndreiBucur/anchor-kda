@@ -8,13 +8,34 @@ version = "0.1.0"
 description = "AnchorKDA: Does the Backward Path Matter When Hybrid Attention Reuses Early Values?"
 readme = "README.md"
 license = { text = "Apache-2.0" }
+authors = [{ name = "Andrei Bucur", email = "andrei.bucur.research@gmail.com" }]
 requires-python = ">=3.11"
+keywords = [
+    "linear-attention",
+    "hybrid-transformers",
+    "value-residuals",
+    "kimi-delta-attention",
+    "multi-head-latent-attention",
+    "language-modeling",
+]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "torch>=2.2",
     "numpy>=1.26",
     "scipy>=1.11",
     "tiktoken>=0.7",
 ]
+
+[project.urls]
+Homepage = "https://github.com/AndreiBucur/anchor-kda"
+Repository = "https://github.com/AndreiBucur/anchor-kda"
+Paper = "https://github.com/AndreiBucur/anchor-kda/blob/main/paper/anchor_kda.pdf"
 
 [project.optional-dependencies]
 dev = [
@@ -28,13 +49,19 @@ paper = [
 ]
 
 [tool.setuptools]
+include-package-data = false
 py-modules = ["anchor_kda", "fast_decode"]
 packages = [
     "bench",
     "bench.tasks",
+    "paper",
+    "paper.archive_probes",
     "rung1",
     "rung1.baselines_2026",
     "rung15",
+    "rung15.archive",
+    "rung15.archive.nexus5_lab",
+    "rung15.archive.nexus6_lab",
     "rung2_gpu",
 ]
 

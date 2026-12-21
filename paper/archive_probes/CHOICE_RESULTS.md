@@ -49,8 +49,8 @@ All 36 evaluations ran locally on existing checkpoints, with no training and no 
 
 The model sees only the prefix. Each retained window has 128 targets. Within a window each accuracy numerator is divided by 128, and each loss numerator by the total decoded target bytes. Equal-weight domain means are averaged across the two training pairs. The conditional confidence estimate divides weighted probability mass on unchanged mistakes by their weighted frequency. We used 10,000 paired document resamples within domains. The intervals condition on fixed checkpoints and do not account for training variability or multiple comparisons.
 
-[Measurement code](choice_probe.py) · [Analysis](choice_results.py) · [Table generator](choice_tables.py) · [Tests](../../tests/test_choice.py) *(build optional offline package locally via `python3 paper/reviewer_package.py`)*
+[Measurement code](choice_probe.py) · [Analysis](choice_results.py) · [Table generator](choice_tables.py) · [Tests](../../tests/test_choice.py) *(build optional offline package locally via `python3 -m paper.archive_probes.reviewer_package`)*
 
-With the previous checkpoint and data caches, run `python3 -m paper.choice_probe` and repeat with `--screen`, followed by `python3 -m paper.choice_results` and `python3 -m paper.choice_tables`. The probe reuses completed runs. The offline checker recalculates transition identities, aggregate effects and the loss split from the recorded windows. It checks the fixed-seed means, without rerunning the bootstrap.
+With the previous checkpoint and data caches, run `python3 -m paper.archive_probes.choice_probe` and repeat with `--screen`, followed by `python3 -m paper.archive_probes.choice_results` and `python3 -m paper.archive_probes.choice_tables`. The probe reuses completed runs. The offline checker recalculates transition identities, aggregate effects and the loss split from the recorded windows. It checks the fixed-seed means, without rerunning the bootstrap.
 
 [Confirmation measurements](choice_scores.json) · [Screen measurements](choice_time.json) · [Confirmation summary](choice_summary.json) · [Time comparison summary](choice_time_summary.json)

@@ -32,10 +32,10 @@ from bench.protocol import ArchConfig, BaseArchitecture
 from rung1.baselines_2026.transformer_nope_lora import create_model as mk_tf
 from rung1.bpe_tokenizer import FastByteBPE
 from rung1.test6_mps_convergence import _eval_val_bpb, build_or_load_expanded_python_corpus
-from rung15.ablation_nexus42 import NEXUS42Hybrid
-from rung15.hard_eval_suite import run_hard_eval_for_model
-from rung15.nexus5_lab.nexus5_kda import NEXUS5KDA
-from rung15.nexus6_lab.variant_6c_ttt_nonlinear_kda import NEXUS6CTttKda
+from rung15.archive.ablation_nexus42 import NEXUS42Hybrid
+from rung15.archive.hard_eval_suite import run_hard_eval_for_model
+from rung15.archive.nexus5_lab.nexus5_kda import NEXUS5KDA
+from rung15.archive.nexus6_lab.variant_6c_ttt_nonlinear_kda import NEXUS6CTttKda
 from rung15.sota_2026_models import KimiKDAHybrid
 from rung15.test_muon_ablation import MuonAdamW, _train_step_generic
 

@@ -25,6 +25,13 @@ jobs:
       - name: Audit paper tables, feedback verifiers, and raw JSON logs
         run: bash scripts/verify_paper.sh
 
-      - name: Run full architecture, causality, probe, and fast-decode test suite
+      - name: Run full architecture, causality, probe, sanity, and fast-decode test suite
         run: |
           pytest -v tests/
+
+      - name: Verify non-editable wheel install outside repository
+        run: |
+          python -m pip wheel --no-deps --no-build-isolation -w /tmp/dist .
+          python -m pip install --no-deps --target /tmp/installed /tmp/dist/anchor_kda-*.whl
+          cd /tmp
+          PYTHONPATH=/tmp/installed python -c "import torch, anchor_kda, fast_decode, rung2_gpu.eval_tier_b, rung2_gpu.train_cuda; m = anchor_kda.create_anchor_kda('68m', seed=42, fixed_logn=True, overrides={'use_logn_mla': False, 'use_householder': False}).eval(); print('wheel smoke ok', sum(p.numel() for p in m.parameters()))"

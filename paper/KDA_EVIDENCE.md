@@ -1,43 +1,84 @@
-# What AnchorKDA already demonstrates (and what remains open)
+# What AnchorKDA Demonstrates — and What Remains Open
 
-21 December 2026 · [Main study](README.md) · [3-min explainer](../EXPLAINER.md) · [Research timeline](../lab/TIMELINE.md) · [Recompute bundled comparisons](kda_evidence.py)
+21 December 2026 · [Reviewer guide & reproduction](README.md) · [Paper PDF](anchor_kda.pdf) · [3-min explainer](../EXPLAINER.md) · [Research timeline](../lab/TIMELINE.md) · [Recompute bundled tables](kda_evidence.py)
 
-At 200M tokens, the signed model scored better than both the baseline and the detached model on Python and English in all three matched runs. The detached model’s early advantage faded. The study ends before substantial learning-rate decay.
+**On this page:** [1. Core matched study](#1-core-matched-study-68m-200m-tokens) · [2. 16K context & retrieval](#2-long-context-prediction-16k-and-exact-retrieval) · [3. Earlier bundled runs](#3-earlier-bundled-runs-and-external-benchmarks) · [4. Cost & L4 decode](#4-training-cost-and-revised-l4-decode-benchmark) · [5. Audit vs. revision](#5-original-historical-audit-vs-revised-findings) · [6. Next decisive test](#6-what-would-test-the-remaining-claims)
+
+**Bottom line:** In the matched 68M, 200M-token study, signed value reuse beats both the ungated baseline and the detached-gradient control on Python and English across all three seeds, while detached reuse's early advantage fades. The study stops before learning-rate decay (`91.84%` of peak LR), and does not establish persistence after cooldown, distant semantic extraction, exact retrieval, or repeatable training-cost savings.
 
 ---
 
-## 1. Core matched-initialization finding (68M, 200M tokens)
+## 1. Core matched study (68M, 200M tokens)
 
-In the [three-seed matched study](option_b_results.json) (ordinary `β ∈ (0, 1)`, no Log-N, identical shared-weight hashes, sampled batch streams, and LR schedules), equal-weight Python/English 1K loss moved from `1.01156` (baseline) to **`0.99609` bpb** (signed `tanh`, `−0.01548` bpb, `−1.53%`).
+In the [three-seed matched study](option_b_results.json) (ordinary `β ∈ (0, 1)`, no Log-N, identical shared-weight hashes, batch streams, and LR schedules), equal-weight Python/English 1K loss drops from `1.01156` (baseline) to **`0.99609` bpb** with signed `tanh` reuse (`−0.01548` bpb, `−1.53%`).
 
-The [continuation design](CONTINUATION_200M.md) specified Signed minus baseline as the primary endpoint and Signed minus Detached as the main mechanism comparison. The first two seeds were specified before continuation. Seed 2026 was added later. Below, negative values favor Signed in bits per byte.
+The [continuation protocol](CONTINUATION_200M.md) specified Signed minus baseline as the primary endpoint and Signed minus Detached as the main mechanism comparison. Seeds `42` and `137` were specified before continuation; seed `2026` was added later. Negative values below favor Signed (bpb):
 
 | Seed | Python vs. baseline | English vs. baseline | Python vs. Detached | English vs. Detached |
 |---|---:|---:|---:|---:|
-| 42 | -0.016214 | -0.014336 | -0.017283 | -0.015653 |
-| 137 | -0.016384 | -0.012633 | -0.016574 | -0.013545 |
-| 2026 | -0.019648 | -0.013652 | -0.020885 | -0.016373 |
+| 42 | −0.016214 | −0.014336 | −0.017283 | −0.015653 |
+| 137 | −0.016384 | −0.012633 | −0.016574 | −0.013545 |
+| 2026 | −0.019648 | −0.013652 | −0.020885 | −0.016373 |
 
-- **Detached trajectory.** Blocking only the direct gradient through `v_0` (`stopgrad`) leaves the forward equation and gate learning intact. Detached reuse helps earlier in training and then fades, ending at `1.01281` bpb (`+0.00124` vs. baseline; slightly worse on `3/3` seeds). See the [per-window trajectories](trajectory.json) and run `python3 paper/trajectory.py --verify` to recompute both panels of Figure 1.
-- **Learning-rate schedule.** Every matched 200M arm runs only the first **`6,103 / 30,517` updates** of a 1B-token cosine schedule, ending at **`91.84%` of peak LR**. This measures the advantage in an early high-LR phase; persistence after full LR cooldown is untested.
-- **Gate controls and gradient interventions.** Static signed (`1.00200`), [RWKV-7-style convex `[0, 1]`](convex_200m.json) (`1.00095`, changing initialization to `5%` reuse and raw-value shrinkage), and nonnegative `half_tanh` (`1.00005`) recover `61.8%`, `68.6%`, and `74.4%` of the signed gain. Short 5M-token optimizer-matched [branch switches](continuation_results.json) (`153` updates at 40M and 195M) favor restoring activation-gradient direction over amplifying ordinary magnitude alone (activation norm matching occurs per microbatch before Muon orthogonalization and 4-microbatch accumulation).
-- **Uncertainty and overlap.** The 95% block bootstrap CI for signed minus baseline is `[−0.01649, −0.01450]` bpb conditional on these three seeds (two-sided sign test over 3 seeds gives `p = 0.25`). Under the exhaustive stride-1 exact 129-token check against the 1.01B-token reference archive (`968125289c2a`, [exact overlap audit](overlap_audit_exact.json), [filtered metrics](../output/audit-6533737/filtered.json)), the reduction is `1.530%` original, `1.557%` excluding archive target hits (`87` Python, `2` English), `1.563%` excluding archive full-window hits (`119` Python, `5` English), and `1.535%` excluding each seed's replayed sampled target hits (`41 / 45 / 42` Python, `1` English). Exact 129-token screens do not rule out shorter or semantic matches.
+### Trajectory, schedule, and mechanism controls
+
+- **Detached trajectory:** Blocking only the direct gradient through copied `v_0` (`stopgrad`) leaves the forward equation and gate learning intact. Detached reuse beats baseline early (`−0.00534` bpb at 40M, `−0.00167` at 120M) and then fades, ending at `1.01281` bpb (`+0.00124` vs. baseline on the original panel; `+0.00025` with mixed seed signs after full-window overlap filtering). Recompute both panels of Figure 1 from [`trajectory.json`](trajectory.json) with `python3 paper/trajectory.py --verify`.
+- **Truncated LR schedule (key caveat):** Every 200M arm runs only the first **`6,103 / 30,517` steps** of a 1B-token cosine schedule, stopping at **`91.84%` of peak LR**. This measures an early high-LR regime; behavior after full LR cooldown is untested.
+- **Gate-form controls:** Static signed (`1.00200`), [RWKV-7 convex `[0, 1]`](convex_200m.json) (`1.00095`, which also changes initialization to `5%` reuse and shrinks raw values), and nonnegative `half_tanh` (`1.00005`) recover `61.8%`, `68.6%`, and `74.4%` of the signed gain. These favor signed `tanh` among tested variants without isolating sign as the sole cause.
+- **Short backward-rule branches:** Over 5M-token (`153`-update) optimizer-matched [branches](continuation_results.json) from 40M and 195M (seeds `42` and `137`), restoring activation-gradient direction beats amplifying ordinary norm alone. Activation norm matching occurs per microbatch before Muon orthogonalization and 4-microbatch accumulation, so parameter-update norms and directions remain unconstrained.
+
+### Overlap sensitivity and uncertainty
+
+- **Sampling uncertainty:** Conditional on these three seeds, the 95% paired block-bootstrap CI for Signed minus baseline is `[−0.01649, −0.01450]` bpb. Across only 3 seeds, a two-sided sign test gives `p = 0.25`; window CIs do not establish precision over new training seeds.
+- **Exhaustive 129-token overlap screen:** Using the stride-1 exact scan against the 1.01B-token reference archive (`968125289c2a`, [`overlap_audit_exact.json`](overlap_audit_exact.json), [`filtered.json`](../output/audit-6533737/filtered.json)):
+
+| 1K evaluation mask | Signed reduction vs. baseline | Excluded exact 129-token matches |
+|---|---:|---|
+| Original 512 windows | `1.530%` | None |
+| Exclude archive target hits | `1.557%` | `87` Python, `2` English |
+| Exclude archive full-window hits | `1.563%` | `119` Python, `5` English |
+| Exclude per-seed replayed sampled target hits | `1.535%` | `41 / 45 / 42` Python, `1` English per seed |
+
+Exact 129-token checks do not rule out shorter or semantic overlap.
+
+### Representation probes (exploratory)
+
+In the [original geometry probe](v0_mechanism_200m.json) and the audit's [head-centered reanalysis](../output/audit-6533737/heads.json), subtracting head means reduces signed gate–alignment correlation from `−0.1552` to `−0.0517`. Effective-rank correlation with loss (`−0.964` across 6 arm means; `−0.390` after subtracting arm means) is purely descriptive and does not establish cancellation or rank as causal mechanisms.
 
 ---
 
-## 2. What survives at 16K context (and exact retrieval)?
+## 2. Long-context prediction (16K) and exact retrieval
 
-- **Fixed Log-N narrows raw gaps:** Applying common fixed inference-time Log-N ([2×2 factorial](factorial_2x2_200m.json)) explains most of the raw 16K advantage of bundled checkpoints and outperforms learned slopes on 164M code.
-- **Strictly validation-only 16K pool ([`clean_validation_16k.json`](clean_validation_16k.json)):** On `n = 18` Python and `n = 7` English single documents with zero EOT tokens and zero exact 129-token hits in the 1.01B-token reference archive (`pool_sha256` `22ed08f0e128`), paired with a matched-short foreign-prefix control (final `1,025` tokens preserved, averaging three cyclically assigned donors), 200M signed-only beats baseline under common fixed Log-N by **`−0.03438` bpb** `[−0.04851, −0.02139]` on Python (`16/18` docs, `3/3` seeds) and **`−0.02518` bpb** `[−0.04164, −0.00953]` on English (`6/7` docs).
-- **Effect of the real prefix.** Decomposing `Δ_16K = Δ_1K + Δ_(Fgn−1K) + Δ_(Real−Fgn)` yields `−0.01702 − 0.01972 + 0.00236 = −0.03438` (Python) and `−0.02248 − 0.01973 + 0.01704 ≈ −0.02518` (English). Under this foreign-prefix intervention, signed reuse has better 1K modeling and a smaller penalty from unrelated distant context, with **no consistent evidence of extracting extra `>1K` semantic information** beyond baseline.
-- **Scope limits:** Only `7` strict validation English documents survive; donors are reused across comparisons; no `16K − 1K` 95% CI is strictly below zero in any of 40 cells; the 1.01B-token reference archive cannot certify the 1.515B-token 164M pool; the 164M fixed-Log-N Python interval crosses zero (`−0.01586`, `[−0.03348, +0.00211]`); and an earlier 64-document distraction check flipped sign across seeds.
-- **Exact retrieval negative result ([`swla_niah.json`](swla_niah.json), [`swla_niah_200m_signed.json`](swla_niah_200m_signed.json)):** At 16K the native 68M bundle scores 3/90 and its baseline scores 0/90. In the 200M matched study under SWLA with fixed scaling, baseline scores 0, 0 and 5 hits per 90 prompts. Signed scores zero on every seed. Adding training-free SWLA zero-state resets on top of fixed Log-N consistently worsens 200M signed-only target NLL across all three seeds at 4K and 16K. Comparing Signed with baseline under the same SWLA rule at 16K gives NLL differences of `+2.825`, `+0.085` and `+2.567` nats.
+### Scaling sensitivity and strict validation-only 16K pool
+
+Applying common fixed inference-time Log-N ([2×2 factorial](factorial_2x2_200m.json)) accounts for most of the raw 16K gap of bundled checkpoints and outperforms learned slopes on 164M code.
+
+To separate short-context accuracy from distant context without archive matches or supplemental split ambiguity, [`clean_validation_16k.json`](clean_validation_16k.json) evaluates single validation documents (`pool_sha256` `22ed08f0e128`, zero EOT tokens, zero exact 129-token hits in the 1.01B-token reference archive) with a matched-short foreign-prefix control (final `1,025` tokens intact, averaging three cyclic donors). Decomposing `Δ_16K = Δ_1K + Δ_(Fgn−1K) + Δ_(Real−Fgn)` for 200M signed-only minus baseline under common fixed Log-N (bpb; negative favors Signed):
+
+| Domain | Docs (`n`) | `Δ_1K` | `Δ_(Fgn−1K)` | `Δ_(Real−Fgn)` | `Δ_16K` `[95% CI]` | Doc / seed wins |
+|---|---:|---:|---:|---:|---:|---|
+| Python | 18 | −0.01702 | −0.01972 | +0.00236 | **−0.03438** `[−0.04851, −0.02139]` | `16/18` docs, `3/3` seeds |
+| English | 7 | −0.02248 | −0.01973 | +0.01704 | **−0.02518** `[−0.04164, −0.00953]` | `6/7` docs (seed `42` CI crosses `0`) |
+
+*(English components sum to `−0.02517` vs. `−0.02518` due to rounding.)*
+
+- **Interpretation:** Signed reuse shows lower 1K loss and a smaller penalty under unrelated foreign prefixes, with **no consistent evidence of extracting extra `>1K` semantic information** beyond baseline.
+- **Scope limits:**
+  - Only `7` strict validation English documents survive, and donors are reused cyclically across comparisons.
+  - No `16K − 1K` 95% CI is strictly below zero across any of the 40 tested cells.
+  - The 1.01B-token archive cannot audit the separate 1.515B-token 164M pool, and the 164M fixed-Log-N Python CI crosses zero (`−0.01586`, `[−0.03348, +0.00211]`).
+  - An earlier 64-document 4K distraction check flipped sign across seeds in both domains.
+
+### Exact retrieval negative result
+
+- **Matched 200M signed-only ([`swla_niah_200m_signed.json`](swla_niah_200m_signed.json)):** At 16K under SWLA + fixed Log-N, baseline gets `0`, `0`, and `5` exact hits per 90 prompts (seeds `42 / 137 / 2026`); Signed gets **`0` on every seed**. Signed minus baseline target NLL is `+2.825`, `+0.085`, and `+2.567` nats. Adding training-free SWLA zero-state resets on top of fixed Log-N worsens 200M signed-only NLL across `3/3` seeds at both 4K and 16K.
+- **Older bundled 68M checkpoint ([`swla_niah.json`](swla_niah.json)):** Native 16K retrieval is also near floor (`3/90` vs. baseline `0/90`).
 
 ---
 
-## 3. Longer bundled runs & external benchmarks
+## 3. Earlier bundled runs and external benchmarks
 
-The older complete recipe bundles signed `v_0`, learned Log-N, and `β ∈ (0, 2)` across five training pairs (repeated horizons on related data, not 35 independent replications; matched token budgets and seeds within pairs, without guaranteed identical shared-weight initialization; not a scaling law):
+Earlier multi-scale runs combine **three changes together** (signed `v_0`, learned Log-N, and `β ∈ (0, 2)`) without guaranteed identical shared-weight initialization. They cannot isolate signed `v_0` reuse, repeated horizons on related data are not 35 independent replications, and one budget per scale is not a scaling law.
 
 | Training pair (bundled recipe) | Tokens / model | Lower loss | 16K code loss reduction | Training speed change |
 |---|---:|---:|---:|---:|
@@ -47,26 +88,59 @@ The older complete recipe bundles signed `v_0`, learned Log-N, and `β ∈ (0, 2
 | 164M Muon | 1.5B | 7/7 | 7.4% | −0.3% |
 | 68M AdamW | 80M | 7/7 | 7.6% | +8.3% |
 
-Source logs: [Stage 3](../rung2_gpu/stage3_chinchilla_results.json) and [Stage 4](../rung2_gpu/stage4_scaling_results.json) (RTX 4090, `≥ 262,144` tokens per horizon). Averaging both 68M 1B seeds gives `−1.3%` Code 1K, `−12.0%` Code 16K, `−1.0%` English 1K, and `−2.3%` English 8K — relative next-token loss reductions, not coding tasks solved.
+Source logs: [Stage 3](../rung2_gpu/stage3_chinchilla_results.json) and [Stage 4](../rung2_gpu/stage4_scaling_results.json) (RTX 4090, `≥ 262,144` tokens per horizon). Across both 68M 1B seeds, mean reductions are `−1.3%` (Code 1K), `−12.0%` (Code 16K), `−1.0%` (English 1K), and `−2.3%` (English 8K) — relative next-token loss reductions, not coding tasks solved.
 
-On the [full 5,153-item LAMBADA-OpenAI test split](tier_a_results.json), these bundled checkpoints gain `+149` (68M) and `+155` (164M) exact final words, of which **`+145` (97.3%) and `+151` (97.4%) are repeated words already appearing in the prompt** (`+4` unseen words at each scale; [subgroup breakdown](preflight_slices.json)). Because those checkpoints use the bundled, init-shifted recipe, the LAMBADA gain cannot be attributed solely to signed `v_0` reuse. HellaSwag uses a custom prompt and mixed raw accuracy; ARC-Easy and WinoGrande point estimates are negative/inconclusive ([external benchmarks](zeroshot_eval.json)).
-
----
-
-## 4. Practical training cost & revised L4 decode benchmark
-
-- **Training cost (no repeatable saving established):** At 68M and 1B tokens, mean training speed moved from `99,914` to `99,033` tok/s (`−0.88%`), peak GPU memory from `9.76` to `9.77 GiB`, and recorded training-only cost from `$2.47` to `$2.50`. Both models use `48.64 MiB` of estimated logical state at 16K (the memory advantage belongs to the 3:1 hybrid backbone, not `v_0`). Comparing AnchorKDA at `900M` tokens against KDA at `1B` on the 16-batch 1K curve beats both final KDA losses on seed `42` (`−9.5%` cost) but misses code by `+0.0021` bpb on seed `137` (`−8.9%` cost). **No repeatable cost-to-target saving is established.**
-- **Revised NVIDIA L4 `bf16` decode benchmark ([`decode_bench_cuda_v2.json`](decode_bench_cuda_v2.json)):** Replacing the withdrawn RTX 4090 peak-memory numbers ([`decode_bench_cuda.json`](decode_bench_cuda.json), where eager retained a redundant `~789 MiB` cache), the revised benchmark frees staging caches before timing, separates conversion from steady-decode peaks, and checks timed `bf16` outputs. At `B = 16` and `16K`, `fused_absorbed` cuts unconfounded steady-decode peak allocated VRAM by **63.2%** at 68M (`1,702.2 → 626.8 MiB`) and **56.2%** at 164M (`3,071.1 → 1,343.8 MiB`) while accelerating AnchorKDA by **3.13×** (`308.0 → 963.2 tok/s`) and **4.69×** (`154.4 → 724.7 tok/s`).
-- **Decode caveats:** (1) Speedup is shared by both KDA models and optimized baseline stays faster (`1,022.4` / `764.8 tok/s`); (2) caches are synthetic tiled 1K prefills, excluding real 16K prefill cost; (3) timed `bf16` validation uses random tokens (`95.4%` absorbed greedy argmax agreement with eager across `3,200` rows; natural-text `bf16` parity untested); (4) holding both parent and fused weights adds `+58.2` / `+170.9 MiB`, so `164M B = 1 16K` increases steady allocated VRAM by `+10.6%` (`497.1 → 549.7 MiB`); and (5) unchunked one-time `cache_conversion` produces a higher transient `synthetic_run` peak (`1,515.5` / `2,875.5 MiB`).
+**External zero-shot benchmarks (bundled checkpoints only):**
+- **LAMBADA-OpenAI (5,153 items, [`tier_a_results.json`](tier_a_results.json), [`preflight_slices.json`](preflight_slices.json)):** Net gains are `+149` (68M) and `+155` (164M) exact final words, of which **`+145` (97.3%) and `+151` (97.4%) are repeated words already in the prompt** (`+4` unseen words at each scale). Because these checkpoints use the init-shifted bundle, gains cannot be attributed solely to signed `v_0`.
+- **Other zero-shot tasks ([`zeroshot_eval.json`](zeroshot_eval.json)):** HellaSwag uses a custom prompt and shows mixed raw accuracy; ARC-Easy and WinoGrande point estimates are negative or inconclusive.
 
 ---
 
-## 5. Historical audit status (`output/audit-6533737`)
+## 4. Training cost and revised L4 decode benchmark
 
-| Status | Summary against commit `6533737` ([audit](../output/audit-6533737/README.md), [replay](../output/revision-b028f95/README.md)) |
-|---|---|
-| **Resolved** | Exhaustive stride-1 exact 129-token overlap scan & sampled-batch replay; FP16 RMSNorm and CPU GDN numerical fixes + tests; strictly validation-only 16K pool + matched-short 3-donor foreign-prefix control; 3-seed 200M signed-only SWLA NIAH negative check; unconfounded L4 `bf16` decode benchmark (with legacy RTX 4090 peak memory withdrawn); reversed factorial CIs, convex step-zero disclosure, within-head centered gate correlation, truncated 1B LR schedule disclosure, detached early-help/fade framing, and ~97% repeated-word LAMBADA breakdown. |
-| **Outstanding** | Full LR cooldown for matched 200M arms; external raw data/weights and `B13`/`B16` weights unavailable locally; 164M 1.515B-token overlap coverage and shorter/semantic matching; strict English `n = 7` and donor reuse; natural-text `bf16` absorbed-decode parity and real 16K prefill; repeatable training-dollar savings, exact retrieval recovery, and downstream software-task gains. |
+### Training cost (no repeatable saving established)
+
+- **68M at 1B tokens:** Mean training speed moved from `99,914` to `99,033` tok/s (`−0.88%`), peak GPU memory from `9.76` to `9.77 GiB`, and recorded training-only cost from `$2.47` to `$2.50`.
+- **Logical state size:** Both models use `48.64 MiB` of estimated logical state at 16K (the state saving comes from the 3:1 hybrid backbone, not `v_0`).
+- **Cost-to-target check (`900M` AnchorKDA vs. `1B` KDA on the 16-batch 1K curve):** Beats both final baseline losses on seed `42` (`−9.5%` cost) but misses code by `+0.0021` bpb on seed `137` (`−8.9%` cost). **No repeatable cost-to-target saving is established.**
+
+### Revised NVIDIA L4 `bf16` decode benchmark ([`decode_bench_cuda_v2.json`](decode_bench_cuda_v2.json))
+
+This run **replaces the withdrawn RTX 4090 peak-memory comparison** ([`decode_bench_cuda.json`](decode_bench_cuda.json), where eager retained a redundant `~789 MiB` cache and counted setup in peaks). The revised harness frees staging caches before timing, separates conversion from steady-decode peaks, and checks timed `bf16` outputs.
+
+At `B = 16` and `16K` (`eager → fused_absorbed`):
+
+| AnchorKDA scale | Steady peak VRAM | AnchorKDA throughput | Optimized baseline throughput |
+|---|---:|---:|---:|
+| 68M | `1,702.2 → 626.8 MiB` (**−63.2%**) | `308.0 → 963.2 tok/s` (**3.13×**) | `1,022.4 tok/s` (faster) |
+| 164M | `3,071.1 → 1,343.8 MiB` (**−56.2%**) | `154.4 → 724.7 tok/s` (**4.69×**) | `764.8 tok/s` (faster) |
+
+**Decode caveats:**
+- **Shared optimization:** Both KDA models benefit from absorbed MLA decoding, and the optimized baseline remains faster at both scales.
+- **Synthetic prefill:** Caches tile a 1K prefill state and exclude real 16K prefill latency.
+- **Timed `bf16` parity check:** Uses random tokens (`95.4%` absorbed greedy argmax match with eager across `3,200` rows); natural-text `bf16` parity is untested.
+- **Weight duplication at small batch:** Retaining both parent and fused weights adds `+58.2` / `+170.9 MiB`, so `164M B = 1, 16K` increases steady allocated VRAM by `+10.6%` (`497.1 → 549.7 MiB`).
+- **Transient conversion peak:** Unchunked one-time `cache_conversion` produces a higher `synthetic_run` peak (`1,515.5` / `2,875.5 MiB`).
+
+---
+
+## 5. Original historical audit vs. revised findings
+
+- **Original historical audit ([`output/audit-6533737`](../output/audit-6533737/README.md), commit `6533737`):** Preserved intact as the pre-revision record. It confirmed the core 68M 200M-token matched loss reduction survived exact overlap auditing, while identifying incomplete strided overlap screening, FP16 RMSNorm and CPU scalar GDN bugs, confounded RTX 4090 peak-memory comparisons, and overstated mechanism, 16K, and LAMBADA claims.
+- **Resolved in the current revision ([`output/revision-b028f95`](../output/revision-b028f95/README.md) + revised paper & benchmarks):**
+  - Exhaustive stride-1 exact 129-token overlap scan and per-seed sampled-batch replay.
+  - FP16 RMSNorm and CPU GDN numerical fixes, regression tests, and post-fix CPU/MPS replay.
+  - Strictly validation-only 16K pool with matched-short 3-donor foreign-prefix control.
+  - 3-seed 200M signed-only SWLA NIAH negative check.
+  - Unconfounded L4 `bf16` decode benchmark (legacy RTX 4090 peak memory withdrawn).
+  - Manuscript and Figure 1 (`trajectory.py`) updates: fixed reversed factorial CIs, disclosed convex `5%` init, within-head centered gate correlations, truncated 1B LR schedule (`91.84%` peak), detached early-help/fade trajectory framing, and `~97%` repeated-word LAMBADA breakdown.
+- **Still open (unresolved):**
+  - Full LR cooldown for matched 200M arms.
+  - External raw training data/weights and locally unavailable `B13` / `B16` weights.
+  - 164M `1.515B`-token overlap coverage plus shorter-than-129-token and semantic matching.
+  - Strict validation English sample size (`n = 7`) and cyclic donor reuse.
+  - Natural-text `bf16` absorbed-decode parity and real 16K prefill latency.
+  - Repeatable training-dollar savings, exact retrieval recovery, and downstream software-task gains.
 
 ---
 

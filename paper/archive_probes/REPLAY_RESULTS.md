@@ -106,16 +106,16 @@ Exact matches count full 129-byte windows present in another model’s sampled b
 
 ## Reproduction and audit
 
-[Training and scoring](replay_probe.py) · [Analysis](replay_results.py) · [Individual estimates](replay_summary.json) · [Tests](../../tests/test_replay.py) *(build optional offline package locally via `python3 paper/reviewer_package.py`)*
+[Training and scoring](replay_probe.py) · [Analysis](replay_results.py) · [Individual estimates](replay_summary.json) · [Tests](../../tests/test_replay.py) *(build optional offline package locally via `python3 -m paper.archive_probes.reviewer_package`)*
 
 Run from the repository root with the step-240 and step-960 checkpoint cache and data available. Completed groups are reused. The offline checker reconstructs the comparisons from saved losses, without checkpoint files, external packages or training data.
 
 ```sh
-for i in 0 1 2 3; do python3 -m paper.replay_probe "$i"; done
-python3 -m paper.replay_results
-python3 -m paper.replay_content 0
-python3 -m paper.replay_content 1
-python3 -m paper.replay_content
+for i in 0 1 2 3; do python3 -m paper.archive_probes.replay_probe "$i"; done
+python3 -m paper.archive_probes.replay_results
+python3 -m paper.archive_probes.replay_content 0
+python3 -m paper.archive_probes.replay_content 1
+python3 -m paper.archive_probes.replay_content
 python3 -m pytest -q tests/test_replay.py
 ```
 

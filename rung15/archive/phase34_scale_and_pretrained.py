@@ -31,8 +31,8 @@ from bench.protocol import ArchConfig, BaseArchitecture, masked_ce_loss
 from rung1.baselines_2026.transformer_nope_lora import create_model as mk_tf
 from rung1.bpe_tokenizer import FastByteBPE
 from rung1.test6_mps_convergence import _eval_val_bpb, build_or_load_expanded_python_corpus
-from rung15.ablation_nexus42 import NEXUS42Hybrid
-from rung15.gate_ab_real_agent import _get_verified_single_tokens, build_gate_a_multifile_retrieval
+from rung15.archive.ablation_nexus42 import NEXUS42Hybrid
+from rung15.archive.gate_ab_real_agent import _get_verified_single_tokens, build_gate_a_multifile_retrieval
 from rung15.test_muon_ablation import MuonAdamW, _train_step_generic
 
 CKPT_DIR = Path("rung15/ckpts")

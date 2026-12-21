@@ -65,14 +65,14 @@ The same 256 Python and 256 English windows of 128 targets were used at both che
 
 ## Reproduction
 
-From the repository root with the earlier cached training data available, run each worker once. Completed groups are reused. The workers cache the two model states per start locally under `rung2_gpu/runs/repair_age`. Those files contain weights and metadata. Exact optimizer continuation occurs within a worker process. For re-evaluation, `paper.repair_age.load_checkpoint(seed, step)` checks the saved hash and loads a frozen CPU model.
+From the repository root with the earlier cached training data available, run each worker once. Completed groups are reused. The workers cache the two model states per start locally under `rung2_gpu/runs/repair_age`. Those files contain weights and metadata. Exact optimizer continuation occurs within a worker process. For re-evaluation, `paper.archive_probes.repair_age.load_checkpoint(seed, step)` checks the saved hash and loads a frozen CPU model.
 
 ```sh
-for i in 0 1 2 3; do python3 -m paper.repair_age "$i"; done
-python3 -m paper.repair_age_results
+for i in 0 1 2 3; do python3 -m paper.archive_probes.repair_age "$i"; done
+python3 -m paper.archive_probes.repair_age_results
 python3 -m pytest -q tests/test_repair_age.py
 ```
 
-[Training](repair_age.py) · [Analysis](repair_age_results.py) · [Estimates](repair_age_summary.json) · [Tests](../../tests/test_repair_age.py) *(build optional offline package locally via `python3 paper/reviewer_package.py`)*
+[Training](repair_age.py) · [Analysis](repair_age_results.py) · [Estimates](repair_age_summary.json) · [Tests](../../tests/test_repair_age.py) *(build optional offline package locally via `python3 -m paper.archive_probes.reviewer_package`)*
 
 The offline checker recomputes paired means and intervals from individual window scores and checks the archived training prefix. It does not retrain the models or independently verify logit equality. During evaluation, cutting the trained input reproduced the unmodified model's logits exactly for both states of the other input.

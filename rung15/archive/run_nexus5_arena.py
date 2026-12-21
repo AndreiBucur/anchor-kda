@@ -1,8 +1,21 @@
-"""Verify & Race NEXUS-5 Fusion candidates (`5F1`, `5F2`) on the EXACT NEXUS-5 Arena protocol."""
+"""Official Uncontested NEXUS-5 Arena (`rung15/run_nexus5_arena.py`) on Apple M1 MPS GPU.
+
+Races our locked winning baseline (`NEXUS-Latch-Hybrid 3:1`) against 3 strictly opt-in,
+100% Triton-FLA-compatible NEXUS-5 upgrades under identical `Muon+AdamW` on:
+  1. 1,000 steps (4.10M unique real Python tokens, 1-epoch streaming) -> val_bpb at L=128, 384, 1024
+  2. Equal-Step (220-step) exec()-verified Real Python Bug-Fixing (must preserve 1.000!)
+  3. Exact MPS training throughput (tok/s) and gradient norm stability!
+
+Strict Promotion Gate:
+  A NEXUS-5 variant ONLY gets promoted to `rung2_gpu/train_cuda.py` if it STRICTLY beats
+  `NEXUS-Latch-Hybrid (3:1)` on L=128, L=384, AND L=1,024 without losing 1.000 on BugFix
+  and without meaningful speed regression!
+"""
 
 from __future__ import annotations
 
 import gc
+import importlib
 import json
 import math
 import random
@@ -11,44 +24,28 @@ from pathlib import Path
 
 import torch
 
-from bench.protocol import ArchConfig
-from bench.run_eval import verify_anti_cheat
+from bench.protocol import ArchConfig, BaseArchitecture
 from rung1.bpe_tokenizer import FastByteBPE
 from rung1.test3_real_python import _bug_cases_to_tensors, _build_real_py_bug_cases, _eval_exec_bug_fixes
 from rung1.test6_mps_convergence import _eval_val_bpb, build_or_load_expanded_python_corpus
-from rung15.nexus5_lab.nexus5_fusion import NEXUS5Fusion
+from rung15.archive.ablation_nexus42 import NEXUS42Hybrid
 from rung15.test_muon_ablation import MuonAdamW, _train_step_generic
 
 OUT_PATH = Path("rung15/nexus5_arena_results.json")
 
 
-def verify_fusion_models() -> None:
-    for use_nov in (False, True):
-        cfg_cpu = ArchConfig(vocab_size=128, d_model=64, max_params=500_000, seed=42, extra={"n_layers": 4, "n_heads": 4, "d_k": 16, "d_v": 16, "use_novelty": use_nov})
-        ac = verify_anti_cheat(lambda cfg=cfg_cpu: NEXUS5Fusion(cfg), torch.device("cpu"))
-        assert ac["anti_cheat_passed"], f"Anti-cheat failed for use_nov={use_nov}: {ac}"
-        print(f"[verify CPU nov={use_nov}] PASS | causal={ac['causal_max_diff']:.2e} | step_diff={ac['step_seq_max_diff']:.2e}")
-
-        if torch.backends.mps.is_available():
-            dev = torch.device("mps")
-            cfg_mps = ArchConfig(vocab_size=4096, d_model=128, max_params=3_000_000, seed=42, extra={"n_layers": 4, "n_heads": 4, "d_k": 24, "d_v": 32, "use_novelty": use_nov})
-            m = NEXUS5Fusion(cfg_mps).to(dev).eval()
-            toks = torch.randint(0, 4096, (2, 24), device=dev)
-            with torch.no_grad():
-                lg_seq, _, _ = m.forward_sequence(toks, state=None)
-                st = m.init_state(2, dev)
-                outs = []
-                for t in range(24):
-                    lt, st, _ = m.step(toks[:, t], st)
-                    outs.append(lt)
-                lg_step = torch.stack(outs, dim=1)
-                diff = (lg_seq - lg_step).abs().max().item()
-            assert diff < 1e-4, f"MPS step/seq mismatch: {diff}"
-            print(f"[verify MPS nov={use_nov}] PASS | params={m.count_parameters():,} | step_diff={diff:.2e}")
+def _make_locked_champion(cfg: ArchConfig) -> BaseArchitecture:
+    ex = dict(cfg.extra)
+    ex.update({"use_latch": True, "use_torus": False, "k_blend_bias_init": -1.2, "name": "NEXUS-Latch-Hybrid (Locked)"})
+    return NEXUS42Hybrid(ArchConfig(vocab_size=cfg.vocab_size, d_model=cfg.d_model, max_params=cfg.max_params, seed=cfg.seed, extra=ex))
 
 
-def run_fusion_race(lm_steps: int = 1000, eval_every: int = 250, bug_steps: int = 220, seed: int = 42):
-    verify_fusion_models()
+def _load_variant(mod_path: str):
+    mod = importlib.import_module(mod_path)
+    return mod.create_model
+
+
+def run_arena(lm_steps: int = 1000, eval_every: int = 250, bug_steps: int = 220, seed: int = 42):
     device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
     tok = FastByteBPE.train_or_load(4096)
     tr_stream, va_stream, bpt = build_or_load_expanded_python_corpus(tok)
@@ -68,31 +65,32 @@ def run_fusion_race(lm_steps: int = 1000, eval_every: int = 250, bug_steps: int 
     bug_tr = _bug_cases_to_tensors(_build_real_py_bug_cases(tok, 700, seed=seed + 10))
     bug_ev = _build_real_py_bug_cases(tok, 140, seed=seed + 11)
 
-    existing = json.loads(OUT_PATH.read_text()) if OUT_PATH.exists() else []
-    existing = [r for r in existing if not r["label"].startswith("NEXUS-5F")]
+    base_cfg = ArchConfig(
+        vocab_size=4096,
+        d_model=128,
+        max_params=3_000_000,
+        seed=seed,
+        extra={"n_layers": 4, "n_heads": 4, "d_k": 24, "d_v": 32, "chunk_size": 32},
+    )
 
     entrants = [
-        ("NEXUS-5F1 (VRes+DualK+QLatch)", False),
-        ("NEXUS-5F2 (VRes+DualK+Q+BNov)", True),
+        ("NEXUS-Latch (Locked)", _make_locked_champion),
+        ("NEXUS-5A (DualLatch+Nov)", _load_variant("rung15.archive.nexus5_lab.variant_a_dual_latch")),
+        ("NEXUS-5B (VRes+QKLatch)", _load_variant("rung15.archive.nexus5_lab.variant_b_vresid_qlatch")),
+        ("NEXUS-5C (X0+Softcap+Ref)", _load_variant("rung15.archive.nexus5_lab.variant_c_adaptive_refine")),
     ]
 
     ones_mask = torch.ones((bs, L), device=device)
     warmup = max(25, lm_steps // 20)
+    results = []
 
-    for label, use_nov in entrants:
+    for label, factory in entrants:
         gc.collect()
         if device.type == "mps":
             torch.mps.empty_cache()
 
-        cfg = ArchConfig(
-            vocab_size=4096,
-            d_model=128,
-            max_params=3_000_000,
-            seed=seed,
-            extra={"n_layers": 4, "n_heads": 4, "d_k": 24, "d_v": 32, "chunk_size": 32, "use_novelty": use_nov, "name": label},
-        )
         torch.manual_seed(seed)
-        m = NEXUS5Fusion(cfg).to(device)
+        m = factory(base_cfg).to(device)
         params = m.count_parameters()
         opt = MuonAdamW(m, muon_lr=2.0e-2, adam_lr=3.5e-3, momentum=0.95, weight_decay=1e-2)
 
@@ -126,9 +124,10 @@ def run_fusion_race(lm_steps: int = 1000, eval_every: int = 250, bug_steps: int 
         if device.type == "mps":
             torch.mps.empty_cache()
 
+        # Equal-step (220-step) exec() Python BugFix under Muon+AdamW
         torch.manual_seed(seed + 200)
         rng_b = random.Random(seed + 201)
-        m_b = NEXUS5Fusion(cfg).to(device)
+        m_b = factory(base_cfg).to(device)
         opt_b = MuonAdamW(m_b, muon_lr=2.0e-2, adam_lr=3.5e-3, momentum=0.95, weight_decay=1e-2)
         m_b.train()
         for _ in range(bug_steps):
@@ -151,13 +150,15 @@ def run_fusion_race(lm_steps: int = 1000, eval_every: int = 250, bug_steps: int 
             "max_grad_norm": round(max_gn, 2),
             "curve": curve,
         }
-        existing.append(row)
+        results.append(row)
         print(
             f"  [DONE {label}] bpb(128/384/1024)={row['bpb_128']:.4f}/{row['bpb_384']:.4f}/{row['bpb_1024']:.4f} | "
             f"BugFix={bug_pass:.3f} | {row['tok_per_s']:.0f} tok/s ({train_wall:.1f}s)"
         )
-        OUT_PATH.write_text(json.dumps(existing, indent=2) + "\n")
+        OUT_PATH.write_text(json.dumps(results, indent=2) + "\n")
+
+    return results
 
 
 if __name__ == "__main__":
-    run_fusion_race()
+    run_arena()

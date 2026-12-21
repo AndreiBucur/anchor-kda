@@ -33,7 +33,7 @@ from rung1.test3_real_python import _bug_cases_to_tensors, _build_real_py_bug_ca
 from rung1.test6_mps_convergence import _eval_val_bpb, build_or_load_expanded_python_corpus
 from rung15.sota_2026_models import KimiKDAHybrid
 from rung15.test_muon_ablation import MuonAdamW, _train_step_generic
-from rung15.test_sota_architectures import _measure_state_kb_1024
+from rung15.archive.test_sota_architectures import _measure_state_kb_1024
 
 OUT_PATH = Path("rung15/nexus6_arena_results.json")
 
@@ -159,9 +159,9 @@ def run_arena(lm_steps: int = 1000, eval_every: int = 250, bug_steps: int = 220,
 
     entrants: list[tuple[str, Callable[[ArchConfig], BaseArchitecture]]] = [
         ("Kimi-KDA-Hybrid (Locked)", lambda c: KimiKDAHybrid(c)),
-        ("NEXUS-6A (Rot-NegKDA)", _load_factory("rung15.nexus6_lab.variant_6a_rot_neg_kda")),
-        ("NEXUS-6B (Momentum-KDA)", _load_factory("rung15.nexus6_lab.variant_6b_momentum_kda")),
-        ("NEXUS-6C (TTT-SwiGLU-KDA)", _load_factory("rung15.nexus6_lab.variant_6c_ttt_nonlinear_kda")),
+        ("NEXUS-6A (Rot-NegKDA)", _load_factory("rung15.archive.nexus6_lab.variant_6a_rot_neg_kda")),
+        ("NEXUS-6B (Momentum-KDA)", _load_factory("rung15.archive.nexus6_lab.variant_6b_momentum_kda")),
+        ("NEXUS-6C (TTT-SwiGLU-KDA)", _load_factory("rung15.archive.nexus6_lab.variant_6c_ttt_nonlinear_kda")),
     ]
 
     ones_mask = torch.ones((bs, L), device=device)
