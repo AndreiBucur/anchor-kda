@@ -261,9 +261,10 @@ def train_and_eval_arm(
     dry_run: bool = False,
     long_seq_len: int = 4096,
     long_phase_frac: float = 0.15,
-    checkpoint_every_evals: int = 5,
+    checkpoint_every_evals: int = 1,
+    max_segment_wall_s: float | None = None,
     run_post_eval: bool = True,
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     arm_dir = out_dir / f"{arm}_s{seed}"
     arm_dir.mkdir(parents=True, exist_ok=True)
     result_path = arm_dir / "result.json"
@@ -331,7 +332,8 @@ def train_and_eval_arm(
     model.train()
     tokens_per_step = micro_batch * grad_accum * seq_len
     long_start_step = int(round(total_steps * (1.0 - long_phase_frac))) if (stage == "stage3" and long_seq_len > seq_len) else total_steps
-    t_seg = time.perf_counter()
+    t_call_start = time.perf_counter()
+    t_seg = t_call_start
 
     for step in range(start_step, total_steps):
         lr_mult = _lr_factor(step, schedule_steps, warmup_steps=warmup)
@@ -404,7 +406,14 @@ def train_and_eval_arm(
                 flush=True,
             )
             # Atomic crash-recovery checkpoint with full RNG & optimizer state
-            if done_step < total_steps and checkpoint_every_evals > 0 and done_step % (eval_every * checkpoint_every_evals) == 0:
+            need_pause = (
+                max_segment_wall_s is not None
+                and done_step < total_steps
+                and (time.perf_counter() - t_call_start) >= max_segment_wall_s
+            )
+            if done_step < total_steps and (
+                need_pause or (checkpoint_every_evals > 0 and done_step % (eval_every * checkpoint_every_evals) == 0)
+            ):
                 tmp_res = resume_path.with_suffix(".pt.tmp")
                 torch.save(
                     {
@@ -424,6 +433,13 @@ def train_and_eval_arm(
                     tmp_res,
                 )
                 tmp_res.replace(resume_path)
+                if need_pause:
+                    print(f"[PAUSE_CHUNK] {arm} s{seed} saved resume.pt at step {done_step}/{total_steps}", flush=True)
+                    del model, opt
+                    gc.collect()
+                    if device.type == "cuda":
+                        torch.cuda.empty_cache()
+                    return None
             model.train()
             t_seg = time.perf_counter()
 
@@ -546,6 +562,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--dtype", default="bf16", choices=("bf16", "fp16", "fp32"))
+    parser.add_argument("--checkpoint-every-evals", type=int, default=1)
+    parser.add_argument("--max-segment-wall-s", type=float, default=None)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
@@ -616,7 +634,12 @@ def main(argv: list[str] | None = None) -> None:
                 amp_dtype=amp_dtype,
                 ref_base_keys=ref_keys,
                 dry_run=args.dry_run,
+                checkpoint_every_evals=args.checkpoint_every_evals,
+                max_segment_wall_s=args.max_segment_wall_s,
             )
+            if rec is None:
+                print("[PAUSED_FOR_TOKEN_REFRESH] Resume cleanly with the same command.", flush=True)
+                return
             summary["runs"][f"{arm}_s{seed}"] = rec
             _atomic_write_json(args.out_dir / "summary.json", summary)
     print(f"[DONE] Saved AnchorKDA-2 summary to {args.out_dir / 'summary.json'}", flush=True)
