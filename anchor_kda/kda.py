@@ -35,11 +35,13 @@ def _get_kda_masks(
     key = (device.type, device.index if device.index is not None else -1, cl, dtype)
     cached = _KDA_MASK_CACHE.get(key)
     if cached is None:
-        eye4 = torch.eye(min(4, cl), device=device, dtype=dtype).unsqueeze(0)
-        tril = torch.tril(torch.ones((cl, cl), device=device, dtype=dtype)).view(1, cl, cl, 1)
-        strict_tril = torch.tril(
-            torch.ones((cl, cl), device=device, dtype=dtype), diagonal=-1
-        ).unsqueeze(0)
+        # These constants may be reused by autograd after an inference-only first call.
+        with torch.inference_mode(False):
+            eye4 = torch.eye(min(4, cl), device=device, dtype=dtype).unsqueeze(0)
+            tril = torch.tril(torch.ones((cl, cl), device=device, dtype=dtype)).view(1, cl, cl, 1)
+            strict_tril = torch.tril(
+                torch.ones((cl, cl), device=device, dtype=dtype), diagonal=-1
+            ).unsqueeze(0)
         cached = (eye4, tril, strict_tril)
         _KDA_MASK_CACHE[key] = cached
     return cached
@@ -521,6 +523,8 @@ class KimiKDAHybrid(BaseArchitecture):
         feedback: Optional[torch.Tensor] = None,
     ) -> tuple[torch.Tensor, Any, dict[str, Any]]:
         B, L = tokens.shape
+        if not L:
+            raise ValueError("Expected at least one token")
         if state is not None and state["pos"] > 0:
             return super().forward_sequence(tokens, state=state, feedback=feedback)
         if state is None:
@@ -618,6 +622,8 @@ class DeepSeekMLA(BaseArchitecture):
         feedback: Optional[torch.Tensor] = None,
     ) -> tuple[torch.Tensor, Any, dict[str, Any]]:
         B, L = tokens.shape
+        if not L:
+            raise ValueError("Expected at least one token")
         if state is not None and state["pos"] > 0:
             return super().forward_sequence(tokens, state=state, feedback=feedback)
         x = self.tok_emb(tokens)

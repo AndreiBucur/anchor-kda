@@ -31,7 +31,14 @@ The training pool decodes 64 evenly spaced slices of the prior Python and Englis
 
 There are 54 runs from initialization and 36 branches, totaling 9,732,096 training byte presentations excluding four 12-step smoke checks. Six of the full runs are an exploratory [follow-up](transfer_followup.py) on the training-only Muon recipe, added after seeing the first AdamW seed. All experiments ran locally for $0 in GPU rental fees. The three seeds are the repeats within a setting. Branches share histories, and the same seeds and data recur across settings. We report each paired difference and avoid treating the runs as independent statistical replicates.
 
-The [probe](transfer_probe.py) writes per-window losses, input signatures, parameter counts and clipping counts. Raw outputs are available for [AdamW](transfer_probe.json), [Muon with AdamW](transfer_muon.json) and the [follow-up](transfer_followup.json). From the repository root, `python3 -m paper.archive_probes.transfer_results` runs the [audit](transfer_results.py) and regenerates the tables below from these files. Adding `--check-inputs` rebuilds hashes for the data, batches and initial shared weights. Retraining requires the local pilot and holdout caches. Run `python3 -m paper.archive_probes.transfer_probe --out /tmp/adam_replay.json` and `python3 -m paper.archive_probes.transfer_probe --muon --out /tmp/muon_replay.json` with unused output paths. For the follow-up, call `paper.archive_probes.transfer_followup.run` with the Muon replay path and a new output path as pathlib objects.
+The [probe](transfer_probe.py) writes per-window losses, input signatures, parameter counts and clipping counts. Raw outputs are available for [AdamW](transfer_probe.json), [Muon with AdamW](transfer_muon.json) and the [follow-up](transfer_followup.json). From the repository root, `python3 -m paper.archive_probes.transfer_results` runs the [audit](transfer_results.py) and regenerates the tables below from these files. To check the input hashes and replay the studies, use the [training data layout](../../experiments/README.md) and fresh output paths. The first command checks the data, batches and initial shared weights. The remaining commands train new models.
+
+```bash
+python3 -m paper.archive_probes.transfer_results --check-inputs --data-root /path/to/cache
+python3 -m paper.archive_probes.transfer_probe --data-root /path/to/cache --out adam_replay.json
+python3 -m paper.archive_probes.transfer_probe --data-root /path/to/cache --muon --out muon_replay.json
+python3 -m paper.archive_probes.transfer_followup --data-root /path/to/cache --reference muon_replay.json --out followup_replay.json
+```
 
 ## Full results
 

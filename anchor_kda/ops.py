@@ -19,9 +19,11 @@ def _get_masks(
     key = (C, device, dtype)
     cached = _MASK_CACHE.get(key)
     if cached is None:
-        tril = torch.tril(torch.ones(C, C, device=device, dtype=torch.bool))
-        strict = torch.tril(torch.ones(C, C, device=device, dtype=torch.bool), diagonal=-1)
-        eye = torch.eye(C, device=device, dtype=dtype)
+        # These constants may be reused by autograd after an inference-only first call.
+        with torch.inference_mode(False):
+            tril = torch.tril(torch.ones(C, C, device=device, dtype=torch.bool))
+            strict = torch.tril(torch.ones(C, C, device=device, dtype=torch.bool), diagonal=-1)
+            eye = torch.eye(C, device=device, dtype=dtype)
         cached = (tril, strict, eye)
         _MASK_CACHE[key] = cached
     return cached

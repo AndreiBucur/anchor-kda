@@ -107,6 +107,8 @@ class LogNMLABlock(nn.Module):
         x = x + self.w_down(F.silu(self.w_gate(h2)) * self.w_up(h2))
         return x, c_kv
 
+    forward = forward_parallel
+
     def forward_step(
         self,
         x: torch.Tensor,
@@ -258,6 +260,17 @@ class NEXUS7KDABlock(nn.Module):
         )
         return (S, conv_buf, k_prev)
 
+    def forward(
+        self,
+        x: torch.Tensor,
+        state=None,
+        v0: torch.Tensor | None = None,
+        x0: torch.Tensor | None = None,
+    ):
+        if state is None:
+            state = self.init_state(x.size(0), x.device)
+        return self.forward_parallel(x, state, v0=v0, x0=x0)
+
     def forward_parallel(
         self,
         x: torch.Tensor,
@@ -301,7 +314,8 @@ class NEXUS7KDABlock(nn.Module):
         beta_logit = self.gates_proj_beta(h).transpose(1, 2)
 
         if self.use_novelty or self.use_novelty_alpha:
-            assert k_prev_init is not None
+            if k_prev_init is None:
+                raise ValueError("Novelty modulation requires a previous key in the state")
             if k_prev_init.dtype != k.dtype:
                 k_prev_init = k_prev_init.to(k.dtype)
             k_prev = torch.cat([k_prev_init.unsqueeze(2), k[:, :, :-1, :]], dim=2)
@@ -376,7 +390,8 @@ class NEXUS7KDABlock(nn.Module):
         beta_logit = self.gates_proj_beta(h)  # [B, H]
 
         if self.use_novelty or self.use_novelty_alpha:
-            assert k_prev is not None
+            if k_prev is None:
+                raise ValueError("Novelty modulation requires a previous key in the state")
             if k_prev.dtype != k.dtype:
                 k_prev = k_prev.to(k.dtype)
             nov = torch.tanh(1.0 - (k * k_prev).sum(dim=-1)).detach()  # [B, H]
@@ -525,6 +540,8 @@ class NEXUS7KDA(BaseArchitecture):
         feedback: Optional[torch.Tensor] = None,
     ) -> tuple[torch.Tensor, Any, dict[str, Any]]:
         B, L = tokens.shape
+        if not L:
+            raise ValueError("Expected at least one token")
         if state is not None and state["pos"] > 0:
             return super().forward_sequence(tokens, state=state, feedback=feedback)
         if state is None:

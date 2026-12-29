@@ -82,12 +82,12 @@ def load_results():
     return results
 
 
-def check_inputs(results):
+def check_inputs(results, data_root=None):
     """Reconstruct signatures from the local data caches and fresh parameters."""
     import torch
     from paper.archive_probes.transfer_probe import Probe, batches, data, digest, model_hash
 
-    pool, dev = data()
+    pool, dev = data(data_root)
     signatures = {"train": digest(pool), **{d: digest(t.numpy()) for d, t in dev.items()}}
     study = results["AdamW"]
     require(study["data"] == signatures, "reconstructed input digests")
@@ -134,8 +134,11 @@ def tables(results):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--check-inputs", action="store_true", help="rebuild hashes using local caches")
+    parser.add_argument("--data-root", type=Path, help="Directory containing data/train.bin and hold200")
     args = parser.parse_args()
+    if args.data_root and not args.check_inputs:
+        parser.error("--data-root requires --check-inputs")
     results = load_results()
     if args.check_inputs:
-        check_inputs(results)
+        check_inputs(results, args.data_root)
     tables(results)

@@ -24,7 +24,8 @@ def pools(path, enc, count=32, packed=64):
     docs = np.stack([ids[i : i + 4097] for i in order])
     donors = docs.copy()
     donors[:, :3072] = docs[np.arange(len(docs)) ^ 1, :3072]
-    assert np.array_equal(docs[:, -1025:], donors[:, -1025:])
+    if not np.array_equal(docs[:, -1025:], donors[:, -1025:]):
+        raise ValueError("Donor prefix changed the evaluation suffix")
     return (
         dict(
             packed=ids[:cursor].reshape(packed, 1025),

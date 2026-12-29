@@ -6,12 +6,12 @@ Preserves all historical JSON artifacts intact; writes only to fresh output path
   - `paper/clean_validation_16k.json`
   - `paper/swla_niah_200m_signed.json`
 
-Usage (on Colab / CUDA GPU):
+Usage (in the exported workspace on a CUDA GPU):
     python3 -m paper.level1_eval --phase all --device cuda --dtype bf16 \
-        --pool-npz /content/level1/validation_only.npz \
+        --pool-npz independent/level1/validation_only.npz \
         --pool-manifest output/revision-b028f95/validation_only.json \
-        --ckpts-200m-dir /content/level1/ckpts_200m \
-        --out-dir /content/level1/out
+        --ckpts-200m-dir independent/level1/ckpts_200m \
+        --out-dir independent/level1/out
 
 Offline verification of committed outputs:
     python3 -m paper.level1_eval --verify

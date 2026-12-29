@@ -11,7 +11,8 @@ def zeropower_via_newtonschulz5(G: torch.Tensor, steps: int = 5) -> torch.Tensor
 
     Runs in float32 on MPS/CPU for maximum numerical stability (bf16 on H100 CUDA).
     """
-    assert G.ndim == 2
+    if G.ndim != 2:
+        raise ValueError("Muon requires a matrix gradient")
     a, b, c = (3.4445, -4.7750, 2.0315)
     X = G.float()
     transposed = X.size(0) > X.size(1)

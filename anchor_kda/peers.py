@@ -138,6 +138,17 @@ class QwenGDNBlock(nn.Module):
         # Bound per-step log-decay to [-10, -1e-6] (alpha in [4.5e-5, 1-1e-6]), preventing bf16 Triton cumsum underflow/NaN
         return g.clamp(min=-10.0, max=-1e-6)
 
+    def forward(
+        self,
+        x: torch.Tensor,
+        state=None,
+        v0: torch.Tensor | None = None,
+        return_v_raw: bool = False,
+    ):
+        if state is None:
+            state = self.init_state(x.size(0), x.device)
+        return self.forward_parallel(x, state, v0=v0, return_v_raw=return_v_raw)
+
     def forward_parallel(
         self,
         x: torch.Tensor,
@@ -260,7 +271,8 @@ def _apply_rotary_pair(
     """Apply rotary position embeddings (and YaRN mscale if yarn_scale > 1) to q, k: [B, H, L, dh]."""
     L = q.size(2)
     dh = q.size(-1)
-    assert dh % 2 == 0, f"RoPE requires even d_head, got {dh}"
+    if dh % 2:
+        raise ValueError(f"RoPE requires even d_head, got {dh}")
     inv_freq, mscale = _rope_inv_freq_and_mscale(
         dh,
         base=base,
@@ -366,6 +378,8 @@ class GatedAttnBlock(nn.Module):
         o = o.transpose(1, 2).contiguous().view(B, L, D)
         return self._finish(x, h, o), (k, v)
 
+    forward = forward_parallel
+
     def forward_step(self, x: torch.Tensor, kv_cache):
         B, _, D = x.shape  # x: [B, 1, D]
         h = self.norm1(x)
@@ -449,6 +463,8 @@ class _HybridLM(BaseArchitecture):
         self, tokens: torch.Tensor, state: Any = None, feedback: Optional[torch.Tensor] = None
     ):
         B, L = tokens.shape
+        if not L:
+            raise ValueError("Expected at least one token")
         if state is not None and state["pos"] > 0:
             return super().forward_sequence(tokens, state=state, feedback=feedback)
         if state is None:

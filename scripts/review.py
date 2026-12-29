@@ -97,6 +97,7 @@ def main():
         public = "https://github.com/AndreiBucur/anchor-kda/blob/main/"
         note.write_text(
             note.read_text()
+            .replace("../original/", "../audit-6533737/")
             .replace("../../results/", "../../paper/")
             .replace("../../../tests/", public + "tests/")
             .replace("../../README.md#audit-history", public + "paper/README.md#audit-history")

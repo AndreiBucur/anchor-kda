@@ -115,6 +115,11 @@ def try_fla_chunk_kda(
 
 
 # ---------------------------------------------------------------------------
+def _check_gradient(tensor: torch.Tensor, label: str) -> None:
+    if tensor.grad is None or not torch.isfinite(tensor.grad).all():
+        raise RuntimeError(f"Missing or non-finite gradient for {label}")
+
+
 def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]:
     """Run FLA forward and backward checks on the target device."""
     if device is None:
@@ -135,7 +140,10 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
         b = torch.sigmoid(torch.randn(B, H, L, device=device) - 0.5)
         S0 = torch.zeros(B, H, dk, dv, device=device)
 
-        o_fla, s_fla = try_fla_chunk_kda(q, k, v, a, b, S0)  # type: ignore[misc]
+        result = try_fla_chunk_kda(q, k, v, a, b, S0)
+        if result is None:
+            raise RuntimeError("FLA chunk_kda failed on fp32 inputs")
+        o_fla, s_fla = result
         o_ref, s_ref = fast_chunkwise_kda(
             q.cpu(), k.cpu(), v.cpu(), a.cpu(), b.cpu(), S0.cpu(), chunk_size=16
         )
@@ -151,7 +159,8 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
         a_m = a.detach().clone().requires_grad_(True)
         b_hh = (2.0 * b).detach().clone().requires_grad_(True)
         res_bf16 = try_fla_chunk_kda(q_m, k_m, v_m, a_m, b_hh, S0)
-        assert res_bf16 is not None, "FLA chunk_kda failed on mixed fp32/bf16 autocast inputs!"
+        if res_bf16 is None:
+            raise RuntimeError("FLA chunk_kda failed on mixed fp32/bf16 inputs")
         o_hh_ref, s_hh_ref = fast_chunkwise_kda(
             q.cpu(), k.cpu(), v.cpu(), a.cpu(), (2.0 * b).cpu(), S0.cpu(), chunk_size=16
         )
@@ -160,8 +169,8 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
             "fwd_state_max_err": float((res_bf16[1].float().cpu() - s_hh_ref).abs().max().item()),
         }
         (res_bf16[0].float().sum() + res_bf16[1].float().sum()).backward()
-        assert q_m.grad is not None and torch.isfinite(q_m.grad).all()
-        assert v_m.grad is not None and torch.isfinite(v_m.grad).all()
+        _check_gradient(q_m, "KDA query")
+        _check_gradient(v_m, "KDA value")
         out["kda_fla_bf16_bwd_ok"] = True
 
     if status["fla_chunk_gdr_active"]:
@@ -182,8 +191,8 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
         Sg = torch.zeros(B, H, dk, dv, device=device)
         og, sg_out = fast_chunkwise_deltanet(qg, kg, vg, ag, bg, Sg, chunk_size=64)
         (og.float().sum() + sg_out.float().sum()).backward()
-        assert qg.grad is not None and torch.isfinite(qg.grad).all()
-        assert vg.grad is not None and torch.isfinite(vg.grad).all()
+        _check_gradient(qg, "GDN query")
+        _check_gradient(vg, "GDN value")
 
         # Verify FLA chunk_gated_delta_rule Householder beta in (0, 2) matches pure-PyTorch CPU reference!
         qg_h = qg.detach().clone().requires_grad_(True)
@@ -206,8 +215,8 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
             "fwd_state_max_err": float((sg_hh.float().cpu() - sg_hh_ref).abs().max().item()),
         }
         (og_hh.float().sum() + sg_hh.float().sum()).backward()
-        assert qg_h.grad is not None and torch.isfinite(qg_h.grad).all()
-        assert vg_h.grad is not None and torch.isfinite(vg_h.grad).all()
+        _check_gradient(qg_h, "Householder GDN query")
+        _check_gradient(vg_h, "Householder GDN value")
         out["gdr_fla_householder_bf16_bwd_ok"] = True
 
         # Also verify full QwenGDNBlock & AnchorGDNBlock (Householder beta in (0,2) + gated v_0) bf16 forward+backward!
@@ -232,11 +241,11 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
                 yb, _ = blk.forward_parallel(xb, blk.init_state(2, device), v0=v0b)
                 loss_b = yb.float().pow(2).mean()
             loss_b.backward()
-            assert torch.isfinite(loss_b) and xb.grad is not None and torch.isfinite(xb.grad).all()
+            if not torch.isfinite(loss_b):
+                raise RuntimeError(f"Non-finite loss for {tag}")
+            _check_gradient(xb, f"{tag} input")
             for pn, pp in blk.named_parameters():
-                assert pp.grad is not None and torch.isfinite(pp.grad).all(), (
-                    f"Non-finite {tag} grad in {pn}"
-                )
+                _check_gradient(pp, f"{tag} {pn}")
             out[tag] = True
         out["gdr_fla_bf16_bwd_ok"] = True
     return out

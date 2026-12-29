@@ -31,12 +31,18 @@ jobs:
           python -m experiments.check_init --seed 42
           python scripts/review.py export --destination "$RUNNER_TEMP/review"
           cd "$RUNNER_TEMP/review"
-          python -m paper.level1_eval --verify
+          python -O paper/verify_tables.py
+          python -O paper/lint_paper.py
+          python -O paper/trajectory.py --verify
+          python -O paper/audit_tier_a.py
+          python -O -m paper.level1_eval --verify
           python -m paper.evaluate_checkpoint --help
       - name: Install the wheel outside the checkout
         run: |
           python -m pip wheel --no-deps . -w "$RUNNER_TEMP/wheels"
           python -m pip install --no-deps --force-reinstall "$RUNNER_TEMP"/wheels/*.whl
           cd "$RUNNER_TEMP"
+          cp "$GITHUB_WORKSPACE/tests/test_public_api.py" .
+          python -m pytest -q test_public_api.py
           python -m anchor_kda.minimal
           python "$GITHUB_WORKSPACE/scripts/quickstart.py"

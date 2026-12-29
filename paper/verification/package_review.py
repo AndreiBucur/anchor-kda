@@ -118,7 +118,7 @@ def build():
         with zipfile.ZipFile(review) as archive:
             archive.extractall(check)
         for args in (["verify_tables.py"], ["lint_paper.py"], ["trajectory.py", "--verify"], ["audit_tier_a.py"]):
-            subprocess.run([sys.executable, "-B", "paper/" + args[0], *args[1:]], cwd=check, check=True)
+            subprocess.run([sys.executable, "-B", "-O", "paper/" + args[0], *args[1:]], cwd=check, check=True)
         (ROOT / "output").mkdir(exist_ok=True)
         for path, dest in ((src / "anchor_kda.pdf", PAPER), (source, PAPER), (review, ROOT / "output")):
             target = dest / path.name

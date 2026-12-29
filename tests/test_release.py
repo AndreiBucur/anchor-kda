@@ -92,3 +92,18 @@ def test_kda_mixed_dtype():
     v = torch.randn_like(q).bfloat16()
     result = fast_chunkwise_kda(q, q, v, q.sigmoid(), q[..., 0].sigmoid(), v.new_zeros(1, 2, 8, 8))
     assert all(t.dtype == v.dtype for t in result)
+
+
+def test_exported_audit_links(tmp_path):
+    import subprocess
+    import sys
+
+    destination = tmp_path / "review"
+    subprocess.run(
+        [sys.executable, "scripts/review.py", "export", "--destination", destination],
+        cwd=ROOT,
+        check=True,
+    )
+    note = destination / "output/revision-b028f95/README.md"
+    for href in re.findall(r"\]\(([^):]+)\)", note.read_text()):
+        assert (note.parent / href.split("#")[0]).is_file(), href
