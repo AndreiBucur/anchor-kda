@@ -106,12 +106,15 @@ def test_repeated_switches_remove_hooks():
         assert len(stats) == int(mode in ("direction", "strength"))
 
 
-@pytest.mark.parametrize("mode,dims", [("per_token", (1, 3)), ("per_head", (0, 2, 3))])
+@pytest.mark.parametrize("mode,dims", [("per_token", (1, 3)), ("per_head", (2, 3))])
 def test_group_norms(mode, dims):
-    x = torch.zeros(2, 3, 7, 5, requires_grad=True)
+    x = torch.zeros(8, 3, 7, 5, requires_grad=True)
     u, d = torch.randn_like(x), torch.randn_like(x)
+    d[0] *= 10  # A larger shortcut in one example must not rescale its neighbors.
     (x * u + gradient_split(x, mode) * d).sum().backward()
     torch.testing.assert_close(x.grad.norm(p=2, dim=dims), u.norm(p=2, dim=dims))
+    unit = torch.nn.functional.normalize
+    torch.testing.assert_close(unit(x.grad, dim=dims), unit(u + d, dim=dims))
 
 
 def test_external_resume_preserves_saved_digest_and_checks_batch(tmp_path):
@@ -133,6 +136,7 @@ def test_external_resume_preserves_saved_digest_and_checks_batch(tmp_path):
     out.mkdir()
     with pytest.warns(RuntimeWarning), pytest.raises(ValueError, match="stream mismatch"):
         train("D03", out, stream, 4096, True, resume=True, checkpoint=path)
+    assert not (out / "D03").exists()
 
 
 def test_parent_and_branch_match(tmp_path):
@@ -188,3 +192,19 @@ def test_all_matched_arms_and_steps():
     assert arms["C03"] == ("convex", 2026, 200)
     assert arms["T03"] == ("half_tanh", 2026, 200)
     assert {2441, 4882, *RECIPE["thorough"]} <= set(RECIPE["evaluation_steps"])
+
+
+def test_weight_only_restart_rejected_before_stream_or_output(tmp_path, monkeypatch):
+    stream = MemmapTokenStream(None, 4096)
+    train("B02", tmp_path, stream, 4096, True, stop=2)
+    root = tmp_path / "restart"
+    root.mkdir()
+    with monkeypatch.context() as patch:
+        patch.setattr(stream, "sample_batch", lambda *_: pytest.fail("Replayed training data"))
+        with pytest.raises(ValueError, match="full training checkpoint"):
+            path = tmp_path / "B02/step1.pt"
+            train("B02", root, stream, 4096, True, resume=True, checkpoint=path)
+    assert not (root / "B02").exists()
+    resume = tmp_path / "B02/resume.pt"
+    train("B02", root, stream, 4096, True, resume=True, checkpoint=resume)
+    assert (root / "B02/resume.pt").is_file()

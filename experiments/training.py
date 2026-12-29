@@ -70,6 +70,26 @@ def matched_model(name, seed, cfg, dry):
     return model, overrides, digest.hexdigest()
 
 
+def _check_resume_fields(ck, dry):
+    """Reject weight-only files before replaying the input stream."""
+    if not isinstance(ck, dict):
+        raise ValueError("Resume requires a full training checkpoint")
+    required = {
+        "tag", "seed", "variant", "extra_overrides", "dry_run", "step", "wall_s",
+        "shared_sha256", "batch_sha256", "model", "adam", "muon", "sampler", "cpu_rng",
+    }
+    if not dry:
+        required.add("cuda_rng")
+    missing = {key for key in required if ck.get(key) is None}
+    if "data_sha256" not in ck:  # Synthetic dry runs store a null digest.
+        missing.add("data_sha256")
+    if missing:
+        raise ValueError(
+            "Resume requires a full training checkpoint. Missing fields: "
+            + ", ".join(sorted(missing))
+        )
+
+
 def train(
     tag,
     root,
@@ -99,7 +119,6 @@ def train(
     cfg = dict(PRESETS[preset], vocab_size=vocab)
     model, overrides, init_sha = matched_model(name, seed, cfg, dry)
     folder = root / tag
-    folder.mkdir(exist_ok=resume and checkpoint is None)
     model.to(device).train()
     opt = MuonAdamW(model, muon_lr=0.015, adam_lr=0.002, momentum=0.95, weight_decay=0.01)
     bs, length, accum = (1, 32, 1) if dry else (8, 1024, 4)
@@ -128,6 +147,7 @@ def train(
 
     if resume:
         ck = torch.load(checkpoint or restart, map_location="cpu", weights_only=True)
+        _check_resume_fields(ck, dry)
         if (
             ck["tag"],
             ck["seed"],
@@ -149,17 +169,19 @@ def train(
             )
             init_sha = ck["shared_sha256"]
         previous, elapsed = ck["step"], ck["wall_s"]
+        if not isinstance(previous, int) or previous < 1:
+            raise ValueError("Invalid checkpoint step")
         if previous >= end:
             raise ValueError("Requested prefix already reached")
+        model.load_state_dict(ck["model"])
+        opt.adam.load_state_dict(ck["adam"])
+        for dst, src in zip(opt.bufs, ck["muon"], strict=True):
+            dst.copy_(src)
         # Reconstruct the exact running SHA-256 without deserializing hash internals.
         for _ in range(previous * accum):
             next_batch()
         if rng.bit_generator.state != ck["sampler"] or batches.hexdigest() != ck["batch_sha256"]:
             raise ValueError("Training stream mismatch")
-        model.load_state_dict(ck["model"])
-        opt.adam.load_state_dict(ck["adam"])
-        for dst, src in zip(opt.bufs, ck["muon"], strict=True):
-            dst.copy_(src)
         torch.set_rng_state(ck["cpu_rng"])
         if not dry:
             torch.cuda.set_rng_state(ck["cuda_rng"])
@@ -172,6 +194,8 @@ def train(
         from experiments.gradient_controls import switch
 
         switch(model, branch or initial_rule)
+    # A rejected restart must leave the destination available for a corrected retry.
+    folder.mkdir(exist_ok=resume and checkpoint is None)
     if inspect_start:
         inspect_start(model, device, previous)
     if eval_steps is None:

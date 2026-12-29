@@ -96,3 +96,24 @@ with patch.object(cuda, "get_triton_status", return_value=status), \\
     assert "Missing or non-finite gradient for KDA query" in result.stderr, (
         result.stderr
     )
+
+
+@pytest.mark.parametrize("rate", [0.46, 1.8])
+def test_kda_autocast_matches_float32_recurrence(rate):
+    # Repeated keys amplify roundoff in the triangular solve. Include a second,
+    # partially filled chunk to exercise the state carried between chunks.
+    ones = torch.ones(1, 1, 71, 1)
+    alpha = torch.full_like(ones, 0.99, requires_grad=True)
+    beta = torch.full_like(ones[..., 0], rate, requires_grad=True)
+    initial = torch.zeros(1, 1, 1, 1)
+
+    def evaluate(enabled):
+        with torch.autocast("cpu", dtype=torch.bfloat16, enabled=enabled):
+            out, state = kda.fast_chunkwise_kda(
+                ones, ones, ones, alpha, beta, initial, chunk_size=64
+            )
+        grads = torch.autograd.grad(out.sum() + state.sum(), (alpha, beta))
+        return out, state, *grads
+
+    reference = evaluate(False)
+    torch.testing.assert_close(evaluate(True), reference, atol=0, rtol=0)

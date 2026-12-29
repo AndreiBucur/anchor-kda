@@ -94,7 +94,7 @@ def fast_chunkwise_kda(
     """Exact chunkwise-parallel WY Kimi Delta Attention (per-channel decay `alpha`).
 
     Auto-dispatches to `fla.ops.kda.chunk_kda` fused Triton kernel on CUDA when installed;
-    otherwise runs batched-chunk recursive block-triangular WY inversion (exact <1e-6 parity).
+    otherwise runs the block-triangular WY solve and state recurrence in FP32.
 
     Shapes:
         q, k:  [B, H, L, d_k]
@@ -103,15 +103,20 @@ def fast_chunkwise_kda(
         beta:  [B, H, L]       (per-head write rate in (0, 2))
         S0:    [B, H, d_k, d_v]
     """
-    B, H, L, d_k = q.shape
-    d_v = v.size(-1)
-    orig_dtype = v.dtype
-
     if _try_fla_chunk_kda is not None and q.is_cuda:
         fla_out = _try_fla_chunk_kda(q, k, v, alpha, beta, S0)
         if fla_out is not None:
             return fla_out
 
+    # Autocast would downcast bmm even with explicit float32 inputs.
+    with torch.autocast(device_type=q.device.type, enabled=False):
+        return _kda_fallback(q, k, v, alpha, beta, S0, chunk_size)
+
+
+def _kda_fallback(q, k, v, alpha, beta, S0, chunk_size):
+    B, H, L, d_k = q.shape
+    d_v = v.size(-1)
+    orig_dtype = v.dtype
     BH = B * H
     qf = q.float().reshape(BH, L, d_k)
     kf = k.float().reshape(BH, L, d_k)

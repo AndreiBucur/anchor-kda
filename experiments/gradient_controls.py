@@ -19,7 +19,7 @@ def gradient_split(raw, mode, stats=None):
             changed = total * (normal_norm / total_norm.clamp_min(1e-20))
         elif mode in ("per_token", "per_head"):
             # [batch, head, token, channel]. Match the ordinary norm for each group.
-            dims = (1, 3) if mode == "per_token" else (0, 2, 3)
+            dims = (1, 3) if mode == "per_token" else (2, 3)
             target = ordinary.norm(p=2, dim=dims, keepdim=True)
             changed = total * (target / total.norm(p=2, dim=dims, keepdim=True).clamp_min(1e-20))
         elif mode == "strength":

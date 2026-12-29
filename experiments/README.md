@@ -98,7 +98,7 @@ python3 -m experiments.train --variant detached --seed 42 --initial-rule directi
 python3 -m experiments.train --variant signed --seed 137 --snapshot 5950 --switch per_head --dry-run
 ```
 
-For a matched cooldown, apply `--full-schedule` to baseline, signed and detached through step 30,517. A complete 200M restart can also continue on this schedule. The options `direction`, `strength`, `per_head` and `per_token` support interventions from initialization on Detached or switches from either model, including seed 2026. The grouped controls restore direction while preserving the ordinary norm separately for each head or each sequence position within each example.
+For a matched cooldown, apply `--full-schedule` to baseline, signed and detached through step 30,517. A complete 200M restart can also continue on this schedule. The options `direction`, `strength`, `per_head` and `per_token` support interventions from initialization on Detached or switches from either model, including seed 2026. Both grouped controls preserve the ordinary gradient norm within each example. `per_head` groups all positions and channels of one head. `per_token` groups all heads and channels at one position. Each group follows the direction of the full gradient.
 
 ### Score new checkpoints
 

@@ -107,3 +107,25 @@ def test_exported_audit_links(tmp_path):
     note = destination / "output/revision-b028f95/README.md"
     for href in re.findall(r"\]\(([^):]+)\)", note.read_text()):
         assert (note.parent / href.split("#")[0]).is_file(), href
+
+
+def test_exported_evaluator_uses_its_own_manifest(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    import sys
+
+    from scripts.review import stage
+
+    workspace = tmp_path / "review"
+    workspace.mkdir()
+    stage(workspace)
+    monkeypatch.setenv("PYTHONPATH", str(workspace) + os.pathsep + str(ROOT))
+    (tmp_path / "wrong.npz").write_bytes(b"not the validation panel")
+    result = subprocess.run(
+        [sys.executable, "-m", "paper.evaluate_checkpoint", "--checkpoint", "unused.pt",
+         "--pool", "wrong.npz", "--out", "out.json"],
+        cwd=tmp_path, check=False, capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "Validation pool differs" in result.stderr, result.stderr
+    assert not (tmp_path / "out.json").exists()

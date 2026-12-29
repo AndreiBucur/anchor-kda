@@ -76,6 +76,15 @@ def main():
         parser.error("Choose --retrieval and/or --pool")
     if args.out.exists():
         raise FileExistsError(args.out)
+    if args.pool:
+        workspace = Path(__file__).resolve().parents[1]
+        manifest = json.loads(
+            (workspace / "output/revision-b028f95/validation_only.json").read_text()
+        )
+        with args.pool.open("rb") as f:
+            sha = hashlib.file_digest(f, "sha256").hexdigest()
+        if sha != manifest["pool_sha256"]:
+            raise ValueError("Validation pool differs from the original panel")
     device = torch.device(args.device)
     dtype = torch.bfloat16 if device.type == "cuda" else None
     model, meta = load(args.checkpoint, device, args.sha256)
@@ -87,11 +96,6 @@ def main():
     )
     result = {"meta": meta}
     if args.pool:
-        manifest = json.loads(Path("output/revision-b028f95/validation_only.json").read_text())
-        with args.pool.open("rb") as f:
-            sha = hashlib.file_digest(f, "sha256").hexdigest()
-        if sha != manifest["pool_sha256"]:
-            raise ValueError("Validation pool differs from the original panel")
         meta["pool_sha256"] = sha
         with np.load(args.pool) as pool:
             result["context"] = {
