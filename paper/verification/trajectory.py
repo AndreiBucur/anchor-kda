@@ -440,7 +440,7 @@ def verify(
 
 
 def summary_counts(summary: dict[str, Any]) -> str:
-    return f"{summary['n_code']} Python, {summary['n_eng']} eng"
+    return f"{summary['n_code']} Python, {summary['n_eng']} English"
 
 
 def plot(
@@ -579,9 +579,9 @@ def plot(
             label="Detached \u2212 base (mean)",
         ),
         Line2D(
-            [0], [0], color="#64748b", lw=0.9, alpha=0.45, marker="o", ms=2.6,
+            [0], [0], color="#64748b", lw=0.9, alpha=0.55,
             markeredgewidth=0.0,
-            label="Individual seeds (3)",
+            label="Thin lines show seeds",
         ),
         Line2D(
             [0], [0], color=c_zero, lw=0.95, ls="--",

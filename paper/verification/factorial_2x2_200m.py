@@ -96,14 +96,15 @@ def rebuild(archive_dir: Path = DEFAULT_PHASE2_ARCHIVE) -> dict[str, Any]:
         sl_c16 = json.loads((archive_dir / f"{tsl}/clean_single_doc_16k.json").read_text())
 
         for tag, comp in ((tl, l_comp), (tsl, sl_comp)):
-            assert comp["sig_check"] == {
+            if not (comp["sig_check"] == {
                 "step": 6103,
                 "seed": int(sd),
                 "shared_sha256_match": True,
                 "batch_sha256_match": True,
                 "lr_scale_match": True,
                 "data_sha256_match": True,
-            }, f"Signature mismatch on {tag}: {comp['sig_check']}"
+            }):
+                raise ValueError(f"Signature mismatch on {tag}: {comp['sig_check']}")
             weights_sha[tag] = comp["weights_sha256"]
 
         learned_alphas[tl] = l_c16["learned_logn_alpha"]
@@ -111,7 +112,8 @@ def rebuild(archive_dir: Path = DEFAULT_PHASE2_ARCHIVE) -> dict[str, Any]:
         if pool_meta is None:
             pool_meta = sl_c16["pool_meta"]
         else:
-            assert pool_meta["pool_sha256"] == sl_c16["pool_meta"]["pool_sha256"]
+            if not (pool_meta["pool_sha256"] == sl_c16["pool_meta"]["pool_sha256"]):
+                raise ValueError('Check failed: pool_meta["pool_sha256"] == sl_c16["pool_meta"]["pool_sha256"]')
 
         arms_dev = {"base": (tb, b_dev), "logn": (tl, l_dev), "signed": (ts, s_dev), "signed_logn": (tsl, sl_dev)}
         hold200: dict[str, Any] = {}
@@ -329,21 +331,27 @@ def rebuild(archive_dir: Path = DEFAULT_PHASE2_ARCHIVE) -> dict[str, Any]:
 def verify(path: Path = OUT_PATH) -> dict[str, Any]:
     d = json.loads(path.read_text(encoding="utf-8"))
     optb = json.loads((PAPER / "option_b_results.json").read_text(encoding="utf-8"))
-    assert d["meta"]["seeds"] == ["42", "137", "2026"]
+    if not (d["meta"]["seeds"] == ["42", "137", "2026"]):
+        raise ValueError('Check failed: d["meta"]["seeds"] == ["42", "137", "2026"]')
     for sd in ("42", "137", "2026"):
-        assert d["meta"]["signature_refs"][sd] == optb["meta"]["seed_signatures_step6103"][sd]
+        if not (d["meta"]["signature_refs"][sd] == optb["meta"]["seed_signatures_step6103"][sd]):
+            raise ValueError('Check failed: d["meta"]["signature_refs"][sd] == optb["meta"]["seed_signatures_step6103"][sd]')
         s = d["seeds"][sd]
         for arm in ARMS:
             row = s["hold200"][arm]
-            assert abs(row["full_mean"] - 0.5 * (row["full_code"] + row["full_eng"])) < 2e-6
-            assert abs(row["clean_mean"] - 0.5 * (row["clean_code"] + row["clean_eng"])) < 2e-6
+            if not (abs(row["full_mean"] - 0.5 * (row["full_code"] + row["full_eng"])) < 2e-6):
+                raise ValueError('Check failed: abs(row["full_mean"] - 0.5 * (row["full_code"] + row["full_eng"])) < 2e-6')
+            if not (abs(row["clean_mean"] - 0.5 * (row["clean_code"] + row["clean_eng"])) < 2e-6):
+                raise ValueError('Check failed: abs(row["clean_mean"] - 0.5 * (row["clean_code"] + row["clean_eng"])) < 2e-6')
         # Verify signed + fixed beats base + fixed on 3/3 seeds & both domains
         for dom in ("code", "eng"):
-            assert s["clean_single_doc_16k_contrasts"][dom]["signed_fixed_minus_base_fixed_16k"]["mean_diff"] < 0.0
+            if not (s["clean_single_doc_16k_contrasts"][dom]["signed_fixed_minus_base_fixed_16k"]["mean_diff"] < 0.0):
+                raise ValueError('Check failed: s["clean_single_doc_16k_contrasts"][dom]["signed_fixed_minus_base_fixed_16k"]["mean_diff"] < 0.0')
     # Verify 3-seed means match seed averages
     for arm in ARMS:
         exp = float(np.mean([d["seeds"][sd]["hold200"][arm]["full_mean"] for sd in ("42", "137", "2026")]))
-        assert abs(d["hold200"][arm]["full_mean"] - exp) < 2e-6
+        if not (abs(d["hold200"][arm]["full_mean"] - exp) < 2e-6):
+            raise ValueError('Check failed: abs(d["hold200"][arm]["full_mean"] - exp) < 2e-6')
         for mode in ("native", "ssmax_1.0"):
             for dom in ("code", "eng"):
                 exp16 = float(
@@ -351,8 +359,10 @@ def verify(path: Path = OUT_PATH) -> dict[str, Any]:
                         [d["seeds"][sd]["clean_single_doc_16k"][arm][mode][dom]["by_len"]["16384"] for sd in ("42", "137", "2026")]
                     )
                 )
-                assert abs(d["clean_single_doc_16k"][arm][mode][dom]["by_len"]["16384"] - exp16) < 2e-6
-    assert abs(d["hold200_additivity"]["interaction_both_minus_sum"]) < 1e-3
+                if not (abs(d["clean_single_doc_16k"][arm][mode][dom]["by_len"]["16384"] - exp16) < 2e-6):
+                    raise ValueError('Check failed: abs(d["clean_single_doc_16k"][arm][mode][dom]["by_len"]["16384"] - exp16) < 2e-6')
+    if not (abs(d["hold200_additivity"]["interaction_both_minus_sum"]) < 1e-3):
+        raise ValueError('Check failed: abs(d["hold200_additivity"]["interaction_both_minus_sum"]) < 1e-3')
     print(f"[PASS] Verified {path}")
     return d
 

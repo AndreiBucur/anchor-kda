@@ -1,7 +1,8 @@
 # Table 1. Variant names select one intervention on the same backbone.
 seeds = [42, 137, 2026]
 stop = 6103
-evaluation_steps = [1220, 1373, 3662, 5950, 6103]
+evaluation_steps = [1220, 1373, 2441, 3662, 4882, 5950, 6103]
+thorough = [1220, 3662, 6103]
 snapshots = [1220, 5950]
 
 [baseline]

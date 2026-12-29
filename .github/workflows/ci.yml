@@ -25,6 +25,14 @@ jobs:
         run: bash scripts/reproduce.sh
       - name: Check the model, gradients and decoder
         run: python -m pytest -q
+      - name: Check CLI plans, initialization and exported reviewer tools
+        run: |
+          python -m experiments.train --variant detached --snapshot 5950 --switch direction --dry-run
+          python -m experiments.check_init --seed 42
+          python scripts/review.py export --destination "$RUNNER_TEMP/review"
+          cd "$RUNNER_TEMP/review"
+          python -m paper.level1_eval --verify
+          python -m paper.evaluate_checkpoint --help
       - name: Install the wheel outside the checkout
         run: |
           python -m pip wheel --no-deps . -w "$RUNNER_TEMP/wheels"

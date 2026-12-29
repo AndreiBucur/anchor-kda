@@ -66,3 +66,47 @@ python3 -m experiments.train --variant detached --seed 42 --snapshot 1220 --swit
 Repeat the main arms with seeds 137 and 2026. Table 2 uses seeds 42 and 137 only. From either step 1220 or 5950 run `off` on Signed, or `on`, `direction` and `strength` on Detached. Each intervention runs 153 further updates. Compare with the uninterrupted arm at step 1373 or 6103. The direction control holds the ordinary activation-gradient norm fixed, while strength preserves the ordinary direction. Neither constrains the optimizer step.
 
 This launcher consolidates the historical training sessions into a single path. Per-window validation scores are written to each run folder. The 200M endpoint weights are in `resume.pt`. The paper's historical runs, short continuations and earlier bundled checkpoints have separate provenance. See the [evidence index](../paper/README.md).
+
+### What the launcher reproduces
+
+The six main arms cover Table 1. The public launcher records packed scores at steps 1,220, 1,373, 2,441, 3,662, 4,882, 5,950 and 6,103. It also measures 4K prefix replacement at 1,220, 3,662 and 6,103. Some historical arms recorded only a subset. For Appendix B the optional variants `logn` and `signed_logn` select B13–B18. The exploratory `relu` control stops at 40M tokens on seeds 42 and 137. The earlier bundled scaling runs in Appendix A have archived results and checks only.
+
+The historical pilot, continuation and third-seed environment records list PyTorch `2.8.0.dev20250319+cu128`, Flash Linear Attention and fla-core `0.6.1`, datasets `5.2.0`, tiktoken `0.14.0`, NumPy `2.1.2`, einops `0.8.2` and SciPy `1.17.1`. These versions describe the archived setup. They may require a separate CUDA environment.
+
+If available, supply dataset commit IDs to `experiments.data` with `--code-revision` and `--eng-revision`. The holdout builder reuses the saved revisions. We do not have confirmed revisions for both original streams. By default the launcher requires the archived file hashes. For a separate replication, `--allow-different-data` accepts consistent local inputs and records their actual hashes and `paper_data_match` in the logs and checkpoints. Use a fresh output directory for each study.
+
+### Restart and comparison checks
+
+Use a complete checkpoint with model, optimizer and sampler state. Restart into a new directory so an interrupted run remains intact.
+
+```bash
+python3 -m experiments.train --variant signed --seed 42 \
+  --resume runs/matched/B02/snapshot1220.pt --out runs/restart --train
+```
+
+The loader restores the saved initialization digest and warns if the current machine would initialize differently. It checks the arm, seed, data, configuration, sampler and regenerated batch history before continuing. Differences in kernels and arithmetic can still affect later updates. Weight-only files support evaluation only.
+
+For switches, complete the uninterrupted parent first. The launcher reads its snapshot directly and checks the first forward loss, input hashes, learning rate and matched endpoint against the parent log. Switch directories contain diagnostic results. They never serve as main-arm restart points.
+
+### Follow-up designs
+
+These commands preview additional controls. Their outcomes are **not included in the paper**. Use `--train` in place of `--dry-run` to execute on a configured GPU.
+
+```bash
+python3 -m experiments.train --variant signed --seed 42 --full-schedule --out runs/cooldown --dry-run
+python3 -m experiments.train --variant detached --seed 42 --initial-rule direction --dry-run
+python3 -m experiments.train --variant signed --seed 137 --snapshot 5950 --switch per_head --dry-run
+```
+
+For a matched cooldown, apply `--full-schedule` to baseline, signed and detached through step 30,517. A complete 200M restart can also continue on this schedule. The options `direction`, `strength`, `per_head` and `per_token` support interventions from initialization on Detached or switches from either model, including seed 2026. The grouped controls restore direction while preserving the ordinary norm separately for each head or each sequence position within each example.
+
+### Score new checkpoints
+
+First [export the reviewer workspace](../paper/README.md#audit-history). Inside that directory, point to the training output and choose a new result filename.
+
+```bash
+python3 -m paper.evaluate_checkpoint --checkpoint /path/to/runs/matched/D01/resume.pt \
+  --pool /path/to/validation_only.npz --retrieval --out independent/D01.json
+```
+
+The [evaluation command](../paper/verification/evaluate_checkpoint.py) supports the main arms including Detached. It scores native and fixed scaling on the verified [validation-only pool](../paper/audits/revision-b028f95/README.md), plus four retrieval conditions. Either evaluation can run alone. Use `--sha256` for the expected uncompressed file digest. Compressed inputs require the zstd command. The new results are labeled independent and stored separately. The historical evaluators retain their own required hashes.

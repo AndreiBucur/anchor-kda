@@ -7,3 +7,4 @@ paper/audits/original/** -text
 paper/audits/original.sha256 -text
 paper/archive_probes/*.json -text
 paper/verification/tier_a_causal_suite.py -text
+paper/audits/revision-b028f95/** -text

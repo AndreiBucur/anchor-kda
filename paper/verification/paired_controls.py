@@ -20,7 +20,8 @@ def compare(data):
                 (a["neg_one"], a["random_one"], "negative_minus_random"),
                 (a["extrap_one"], fixed["16384"], "extrap_only_minus_fixed_kimi"),
             ]:
-                assert left["target_bytes"] == right["target_bytes"]
+                if not (left["target_bytes"] == right["target_bytes"]):
+                    raise ValueError('Check failed: left["target_bytes"] == right["target_bytes"]')
                 row[key] = _paired_bootstrap_ci(left["per_span_bpb"], right["per_span_bpb"])
             out[f"{pair}_{domain}"] = row
     return out

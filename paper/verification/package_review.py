@@ -17,10 +17,10 @@ REVIEW = [
     *("rung2_gpu/" + name + "_results.json" for name in (
         "stage2_ablation", "stage2_nohh", "stage3_chinchilla", "stage4_scaling", "stage5_qwen_anchor")),
     *("paper/" + name for name in (
-        *SOURCE, "anchor_kda.pdf", "verify_tables.py", "lint_paper.py", "table_rows.py", "tier_tables.py",
+        *SOURCE, "anchor_kda.pdf", "feedback.py", "verify_tables.py", "lint_paper.py", "table_rows.py", "tier_tables.py",
         "revision_rows.py", "trajectory.py", "audit_tier_a.py", "tier_a_causal_suite.py")),
     *("paper/" + name + ".json" for name in (
-        "trajectory", "overlap_audit_exact", "option_b_results", "continuation_results",
+        "trajectory", "switch_logs", "gradient_update_probe", "overlap_audit_exact", "option_b_results", "continuation_results",
         "factorial_2x2_200m", "convex_200m", "v0_mechanism_200m", "tier_a_results",
         "clean_single_doc_68m_164m", "clean_validation_16k", "preflight_slices",
         "lambada_groups", "rope_tf_1b", "zeroshot_eval", "swla_niah", "swla_niah_200m_signed",
@@ -32,7 +32,7 @@ Start with [the paper](paper/anchor_kda.pdf). Pages 1–7 cover the matched trai
 experiment, alternative interpretations, scope, and disclosures, followed by
 references and appendices preserving the earlier bundled runs and decode checks.
 
-Run these from this directory with Python 3.11+, NumPy and SciPy installed.
+Run these from this directory with Python 3.11.4+, NumPy and SciPy installed.
 
     python3 paper/verify_tables.py
     python3 paper/lint_paper.py
@@ -49,6 +49,8 @@ The LAMBADA item masks use zero-based indices in the order of the stored hit vec
 The seven newline cases and two duplicate entries are retained in the reported scores.
 All uncertainty intervals based on resampled documents or items are conditional
 on the trained checkpoints. The evidence package supports numerical checks only.
+Code is licensed under Apache 2.0. The paper, figures and experiment logs are
+licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 Full implementation at https://github.com/AndreiBucur/anchor-kda
 """
 
@@ -99,7 +101,7 @@ def build():
         with tarfile.open(source) as archive:
             archive.extractall(src, filter="data")
         subprocess.run([tectonic, "anchor_kda.tex"], cwd=src, check=True)
-        pdf_errors = lint_paper.check_pdf(src / "anchor_kda.pdf")
+        pdf_errors = lint_paper.check_pdf(src / "anchor_kda.pdf", require_extractor=True)
         if pdf_errors:
             raise RuntimeError("PDF audit errors:\n  - " + "\n  - ".join(pdf_errors))
 

@@ -60,3 +60,35 @@ def test_l4_benchmark_matches_trials():
                 f"{fast['steady_decode_peak_allocated_cuda_mib']:.1f} | {hits}/128 |"
             )
             assert row in report
+
+
+@pytest.mark.parametrize(
+    "arch", ["kda", "mla", "qwen_gdn", "anchor_gdn", "nexus7_kda", "tf_pp", "anchor"]
+)
+@torch.no_grad()
+def test_stateful_forward(arch):
+    from experiments.backbone import build_arch, PRESETS
+    from anchor_kda import AnchorKDA, ArchConfig
+
+    cfg = dict(PRESETS["dryrun"], vocab_size=128)
+    model = (
+        AnchorKDA(ArchConfig(vocab_size=128, d_model=128, extra=cfg))
+        if arch == "anchor"
+        else build_arch(arch, cfg, 42)
+    )
+    model.eval()
+    x = torch.arange(34).view(2, 17)
+    full = model(x)[0]
+    _, state, _ = model(x[:, :8])
+    second, state, info = model(x[:, 8:], state=state)
+    assert state["pos"] == 17 and info["compute_steps"] == 1
+    torch.testing.assert_close(second, full[:, 8:], atol=2e-5, rtol=2e-5)
+
+
+def test_kda_mixed_dtype():
+    from anchor_kda.kda import fast_chunkwise_kda
+
+    q = torch.randn(1, 2, 16, 8)
+    v = torch.randn_like(q).bfloat16()
+    result = fast_chunkwise_kda(q, q, v, q.sigmoid(), q[..., 0].sigmoid(), v.new_zeros(1, 2, 8, 8))
+    assert all(t.dtype == v.dtype for t in result)

@@ -173,7 +173,8 @@ def load_200m_arm(
         h = hashlib.sha256()
         buf = io.BytesIO()
         with subprocess.Popen(["zstd", "-qdc", str(src)], stdout=subprocess.PIPE) as proc:
-            assert proc.stdout is not None
+            if not (proc.stdout is not None):
+                raise ValueError('Check failed: proc.stdout is not None')
             while chunk := proc.stdout.read(4 << 20):
                 h.update(chunk)
                 buf.write(chunk)
@@ -442,8 +443,10 @@ def run_clean_validation_16k(
 
     with np.load(pool_npz) as z:
         pool_code, pool_eng = z["code"], z["eng"]
-    assert pool_code.shape == (manifest["code"]["n_selected"], manifest["seq_len"] + 1)
-    assert pool_eng.shape == (manifest["eng"]["n_selected"], manifest["seq_len"] + 1)
+    if not (pool_code.shape == (manifest["code"]["n_selected"], manifest["seq_len"] + 1)):
+        raise ValueError('Check failed: pool_code.shape == (manifest["code"]["n_selected"], manifest["seq_len"] + 1)')
+    if not (pool_eng.shape == (manifest["eng"]["n_selected"], manifest["seq_len"] + 1)):
+        raise ValueError('Check failed: pool_eng.shape == (manifest["eng"]["n_selected"], manifest["seq_len"] + 1)')
 
     if out_path.exists():
         report = json.loads(out_path.read_text(encoding="utf-8"))

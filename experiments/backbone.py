@@ -92,13 +92,7 @@ def build_arch(
         "d_k": preset_cfg["d_k"],
         "d_v": preset_cfg["d_v"],
         "chunk_size": preset_cfg["chunk_size"],
-        "use_latch": arch == "nexus",
-        "use_torus": False,
-        "k_blend_bias_init": -1.2,
-        "use_kda_latch": True,
-        "use_v_resid": True,
         "use_novelty": True,
-        "use_conv4": True,
         "name": f"{arch}_{preset_cfg['d_model']}d_{preset_cfg['n_layers']}L",
     }
     if extra_overrides:

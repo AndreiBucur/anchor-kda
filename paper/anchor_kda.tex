@@ -6,7 +6,7 @@
 \ifx\XeTeXversion\undefined
 \usepackage[T1]{fontenc}
 \fi
-\usepackage[margin=0.95in]{geometry}
+\usepackage[hmargin=0.92in,vmargin=0.85in]{geometry}
 \usepackage[round]{natbib}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{booktabs}
@@ -64,7 +64,7 @@ When a language model copies information from an early layer to later layers, th
 
 We test this question in AnchorKDA, a 68M-parameter hybrid language model. A skip connection lets later layers add or subtract a learned multiple of the first layer's value vector. Our stop-gradient control detaches the copy from the computational graph before scaling it. Given the same weights and input, the two versions make identical predictions.
 
-After 200M training tokens, mean validation loss across three matched seeds was 1.01281 bits per byte without feedback and 0.99609 with it. The baseline without value reuse scored 1.01156. The model with feedback improved on baseline by $1.53\%$ ($1.56\%$ after filtering exact 129-token matches). The control's early advantage faded. In short continuations, restoring the full gradient's direction helped even when we held its length constant. Matching length alone did not help. The runs cover only the first fifth of a 1B-token schedule.
+After 200M training tokens, mean validation loss across three matched seeds was 1.01281 bits per byte without feedback and 0.99609 with it. The baseline without value reuse scored 1.01156. The model with feedback improved on baseline by $1.53\%$ ($1.56\%$ after filtering exact 129-token matches). The control's early advantage faded. In short continuations, restoring the direction of the full gradient helped while keeping the activation gradient's norm fixed per microbatch. Matching the norm alone did not help. The runs cover only the first fifth of a 1B-token schedule.
 \end{abstract}
 
 \section{Introduction}
@@ -86,37 +86,37 @@ We start with two comparisons (Figure~\ref{fig:trajectory}). \emph{Signed} and \
 \label{sec:feedback}
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=.98\linewidth]{figures/mechanism.pdf}
+\includegraphics[width=.94\linewidth]{figures/mechanism.pdf}
 \caption{\textbf{What changes when we detach the copy?} Solid arrows carry values forward. Dashed arrows carry gradients back. The ordinary path through intervening layers remains active in all three models and is omitted for clarity.}
 \label{fig:mechanism}
 \end{figure}
 
 \subsection{The forward pass}
-We repeat the sequence KDA, KDA, MLA, KDA three times, combining Kimi Delta Attention and Multi-Head Latent Attention \citep{kimi2025linear,deepseek2024v2}. Each KDA layer updates a memory matrix with a key, a value, channel-wise decay and a write rate $\beta\in(0,1)$. Each gated MLA layer caches a 256-dimensional latent per token without explicit position embeddings. The model has width $d=512$ and $H=8$ heads of dimension $d_v=64$.
+We repeat the sequence KDA, KDA, MLA, KDA three times, combining Kimi Delta Attention and Multi-Head Latent Attention \citep{kimi2025linear,deepseek2024v2}. Each KDA layer updates a memory matrix with a key, a value, channel-wise decay and a write rate $\beta\in(0,1)$. Each gated MLA layer caches a 256-dimensional latent per token without explicit position embeddings. The model has width $d=512$ and $H=8$ heads of dimension $d_k=d_v=64$.
 
 Each of the eight later KDA layers can reuse the first layer's value (Figure~\ref{fig:mechanism}). A gate of $-0.5$, for example, subtracts half the source value from the recipient's own value before the memory update.
 
-For a batch of $B$ sequences of length $L$, let $v^{(0)}\in\mathbb{R}^{B\times H\times L\times d_v}$ be the first layer's value tensor after convolution. At position $t$, recipient layer $\ell$ computes
+For a batch of $B$ sequences of length $L$, let $v^{(0)}\in\mathbb{R}^{B\times H\times L\times d_v}$ be the first layer's value tensor after causal convolution and SiLU. At position $t$, recipient layer $\ell$ computes
 \begin{equation}
 \label{eq:v0}
     g^{(\ell)}_t = \tanh\!\left(W^{(\ell)}_{v_0} h^{(\ell)}_t + b^{(\ell)}_{v_0}\right),
     \qquad
     v^{(\ell)}_t = v^{(\ell)}_{\mathrm{raw},t} + g^{(\ell)}_t \odot v^{(0)}_t .
 \end{equation}
-The recipient's own value $v_{\mathrm{raw}}$ is also post-convolution. The gate maps the RMS-normalized residual $h_t^{(\ell)}$ to one scalar per head. Zero initial gate weights and biases give all models identical initial predictions. The gates can learn immediately, but the direct gradient starts at zero. Gates add $8H(d+1)=32{,}832$ parameters and no persistent decode state.
+The recipient's own value $v_{\mathrm{raw}}$ also follows convolution and SiLU. The gate maps the RMS-normalized residual $h_t^{(\ell)}$ to one scalar per head, broadcast over its 64 channels. Signed and Detached start with zero gate weights and biases, so their initial predictions match Baseline. The Convex control in Table~\ref{tab:cont200} starts at 0.05 and is an exception. The gates can learn immediately, but the direct gradient starts at zero. Gates add $8H(d+1)=32{,}832$ parameters and no persistent decode state.
 
 \subsection{The backward pass}
-For a single token and head, let $a_\ell=\partial\mathcal L/\partial v^{(\ell)}$ denote the gradient at the recipient's combined value and $g_\ell$ its gate. Let $u$ collect all contributions to the source gradient except those through the explicit copies. By the chain rule, the full gradient is
+Let $\mathcal R=\{1,3,4,5,7,8,9,11\}$ index the eight recipients, counting from zero. For a single token and head, let $a_\ell=\partial\mathcal L/\partial v^{(\ell)}$ denote the gradient at the recipient's combined value and $g_\ell$ its gate. Let $u$ collect all contributions to the source gradient except those through the explicit copies. By the chain rule, the full gradient is
 \begin{equation}
 \label{eq:path}
 G=\frac{\partial\mathcal L}{\partial v^{(0)}}=
 \underbrace{u}_{\text{ordinary paths}}+
-\underbrace{\sum_{\ell>0}g_\ell a_\ell}_{\text{direct feedback}}.
+\underbrace{\sum_{\ell\in\mathcal R}g_\ell a_\ell}_{\text{direct feedback}}.
 \end{equation}
 Signed passes $G$ to the source. Detached uses $\operatorname{stopgrad}(v^{(0)}_t)$ in Eq.~\eqref{eq:v0}, leaving only $u$. For the example above, Signed sends an extra $-0.5a_\ell$ to the source. In both models the gate receives $\langle a_\ell,v^{(0)}\rangle$. Training can therefore change both the source and its gates.
 \subsection{Matched training schedule}
 \paragraph{Matching and schedule.}
-Within each seed (42, 137, 2026), hashes confirm identical initial backbone weights and batches. We trained on equal parts Python and English. After 400 warmup steps the cosine schedule targets 5\% of peak at step 30,517 (1B tokens). At our final step 6,103 (199,983,104 tokens) the learning rate was still 91.84\% of peak. Appendix~\ref{sec:scaling} gives the optimizer settings.
+Within each seed (42, 137, 2026), hashes confirm identical initial backbone weights and batches. We trained on equal parts Python and English. After 400 warmup steps the cosine schedule targets 5\% of peak at step 30,517 (1B tokens). At our final step 6,103 (199,983,104 tokens) the learning rate was still 91.84\% of peak. Each update accumulates four microbatches of eight 1,024-token sequences. We clip the global parameter gradient at norm 1. Appendix~\ref{sec:scaling} specifies the optimizer.
 \clearpage
 \section{The effect of direct feedback during training}
 \label{sec:evolution}
@@ -146,9 +146,9 @@ Nonnegative & $0.99926$ & $1.00167$ & $0.99921$ & $0.77832$ & $1.22177$ & $1.000
 \end{tabular}
 \end{table}
 
-\noindent\textbf{Direct feedback.} Signed outperforms Detached in both domains for all three seeds (Table~\ref{tab:cont200}). Blocking feedback raises mean loss to 1.01281 bpb. The gap grows from 0.01368 bpb at 40M tokens to 0.01672 bpb at 200M, with a larger final gap on Python than on English. These comparisons measure the joint effect of feedback on the source, the gates and the rest of the model as they train together.
+\noindent\textbf{Direct feedback.} Signed outperforms Detached in both domains for all three seeds (Table~\ref{tab:cont200}). Blocking feedback raises mean loss to 1.01281 bpb. The gap grows from 0.01368 bpb at 40M tokens to 0.01672 bpb at 200M, with larger gains on Python. At 200M, Signed minus Detached is $-0.01647$, $-0.01506$ and $-0.01863$ by seed (sample SD $0.00180$). The domain differences are $-0.01825$ on Python and $-0.01519$ on English. The paired 95\% interval over validation text is $[-0.01783,-0.01566]$. These comparisons measure the joint effect of feedback on the source, the gates and the rest of the model as they train together.
 
-\smallskip\noindent\textbf{Value reuse relative to baseline.} Signed reduces mean loss by $0.01548$ bpb ($1.53\%$). The paired differences are $-0.015275$, $-0.014508$ and $-0.016650$. The 95\% bootstrap interval for this baseline comparison is $[-0.01649,-0.01450]$. We resample 32 blocks of eight windows per domain jointly across models and seeds. This interval measures variation over validation text conditional on the trained models. With three seeds, even three differences in the same direction give a two-sided sign-test $p$-value of 0.25.
+\smallskip\noindent\textbf{Value reuse relative to baseline.} Signed reduces mean loss by $0.01548$ bpb ($1.53\%$). The paired differences are $-0.015275$, $-0.014508$ and $-0.016650$. The 95\% bootstrap interval for this baseline comparison is $[-0.01649,-0.01450]$. For both intervals we resample 32 blocks of eight windows per domain jointly across models and seeds (10,000 draws), holding the trained models fixed. With three seeds, even three differences in the same direction give a two-sided sign-test $p$-value of 0.25.
 
 \smallskip\noindent\textbf{Alternative gates.} A constant gate per head, a convex mixture \citep{peng2025rwkv7} and a nonnegative gate achieve $61.8\%$, $68.6\%$ and $74.4\%$ of the improvement of Signed over baseline. These ratios compare separate designs. They cannot tell us how much of the gain comes from allowing negative gates (Section~\ref{sec:discussion}).
 
@@ -167,13 +167,13 @@ The advantage of Signed narrows but persists. The smaller advantage of Detached 
 \subsection{Interventions at a shared checkpoint}
 Direct feedback can change the length of the gradient reaching the first layer. Changing direction redistributes the signal across tokens, heads and channels. Which change helps learning?
 
-We resumed seeds 42 and 137 at 40M and 195M tokens (steps 1,220 and 5,950). Paired runs shared weights, optimizer state, batches and learning rates. We changed only the backward rule at $v^{(0)}$ for 153 updates (5,013,504 tokens). No run triggered global gradient clipping.
+We resumed seeds 42 and 137 at 40M and 195M tokens (steps 1,220 and 5,950). Paired runs shared weights, optimizer state, batches and learning rates. We changed only the backward rule at $v^{(0)}$ for 153 updates (5,013,504 tokens). The interval logs record zero global clipping in all 16 branches and their controls.
 
 Starting from Signed, we blocked feedback. Starting from Detached, we restored either the full gradient $G$, its direction or its norm (Figure~\ref{fig:directions}). Here $G$ and $u$ each span one entire microbatch.
 \begin{figure}[!ht]
 \centering
-\includegraphics[width=.88\linewidth]{figures/direction.pdf}
-\caption{\textbf{Two ways to change the ordinary gradient.} Direction alone rotates $u$ toward $G$ at fixed length. Norm alone stretches or shrinks $u$ along its original line. Vectors are schematic.}
+\includegraphics[width=.79\linewidth]{figures/direction.pdf}
+\caption{\textbf{Two ways to change the ordinary gradient.} Direction rotates $u$ to align with $G$ while preserving the norm across the microbatch. Norm matching rescales $u$ along its original line. Vectors are schematic.}
 \label{fig:directions}
 \end{figure}
 
@@ -204,9 +204,11 @@ Restore norm, keep ordinary direction & $+0.000481$ & $+0.000376$ & $+0.000284$ 
 \subsection{Results and interpretation}
 Restoring the full gradient improves prediction in all four comparisons. Blocking feedback in Signed has the opposite effect (Table~\ref{tab:switches}). Restoring direction alone also lowers loss in all four comparisons. Matching the norm alone slightly raises loss in each case.
 
-Direction improves on norm matching by $0.00131$ to $0.00333$ bpb. All four paired block-bootstrap intervals exclude zero. Compared with full restoration the gap is smaller ($0.00005$--$0.00029$ bpb), and three intervals include zero. The two checkpoints per seed share a training history, leaving two independent seeds. The late effects are similar in size to the final change in the Detached advantage (Section~\ref{sec:evolution}), but here each comparison starts at the same checkpoint.
+Direction improves on norm matching by $0.00131$ to $0.00333$ bpb. All four paired block-bootstrap intervals exclude zero. Direction also beats full restoration in all four cases, but the gap is smaller ($0.00005$--$0.00029$ bpb), and three intervals include zero. The two checkpoints per seed share a training history, leaving two independent seeds. The late effects are similar in size to the final change in the Detached advantage (Section~\ref{sec:evolution}), but here each comparison starts at the same checkpoint.
 
-\paragraph{What remains unresolved.}
+\smallskip\noindent\textbf{What remains unresolved.}
+The inherited optimizer state reflects the earlier gradient distribution. In a separate probe on eight 128-token windows at 40M, the median ratio $\|G\|/\|u\|$ was 1.52 and 1.50 for the two Detached checkpoints. An abrupt change in scale could interact with momentum during the switch. We did not measure that interaction. These short runs cannot tell us whether norm matching would help from initialization.
+
 Rotating the whole tensor also restores relative magnitudes across tokens and heads. We cannot separate these effects or infer the parameter update norm. We rescale before accumulating four microbatches. Muon jointly transforms query, key and value rows, and both optimizers retain momentum. Signed values have higher effective rank and lower token similarity than Detached (Table~\ref{tab:v0_mech_200m}). This observation alone cannot distinguish changes in the source from changes in how recipients use it.
 
 \clearpage
@@ -222,10 +224,10 @@ We exclude 24 of 42 eligible Python validation tails with exact 129-token matche
 
 The input lengths include the teacher-forced part of the target sequence. All three conditions preserve the final 1,025 tokens (1,024 inputs and the last target). For $F$ we average results from the next three documents in cyclic order as donors. We compute bpb per document and average over seeds before comparing documents.
 
-\paragraph{Attention scaling.}
-To hold attention scaling constant across models, we multiply normalized MLA queries at one-based position $t$ by $\max\{1,\log(t+1)/\log(1025)\}$. This fixed Log-$N$ rule leaves the first 1,024 positions unchanged \citep{su2021logn,qwenlogn,wang2024nope}. The choice matters. In earlier 68M runs, scaling alone closed about 85\% of the Python gap and 70\% of the English gap at 16K on packed inputs (Table~\ref{tab:a1_a3}).
+\smallskip\noindent\textbf{Attention scaling.}
+To hold attention scaling constant across models, we multiply normalized MLA queries at one-based position $t$ by $\max\{1,\log(t+1)/\log(1025)\}$. This fixed Log-$N$ rule leaves the first 1,024 positions unchanged \citep{su2021logn,qwenlogn,wang2024nope}. The choice matters. In earlier 68M runs, scaling alone closed about 85\% of the Python gap and 70\% of the English gap between unscaled Kimi and the learned-scaling Anchor bundle at 16K on packed inputs (Table~\ref{tab:a1_a3}).
 
-\paragraph{Decomposing the loss difference.}
+\smallskip\noindent\textbf{Decomposing the loss difference.}
 Write $\Delta$ for Signed minus baseline. The gap on real documents equals the short-context gap plus two changes, first when adding unrelated text and then when replacing it with the original prefix.
 \begin{equation}
 \Delta R=\underbrace{\Delta S}_{\text{short context}}
@@ -235,15 +237,17 @@ Write $\Delta$ for Signed minus baseline. The gap on real documents equals the s
 
 \begin{table}[!ht]
 \centering
-\caption{\textbf{Matched 16K prediction at 200M tokens.} Differences in bpb under common fixed scaling, averaged over seeds within each document. A negative $\Delta(F-S)$ means a smaller penalty for the foreign input. A negative $\Delta(R-F)$ would favor Signed on restoring the real prefix. We round each column independently.}
+\caption{\textbf{Matched 16K prediction at 200M tokens.} Baseline rows give absolute losses and changes in bpb. The other rows subtract Baseline from Signed under common fixed scaling, averaging seeds within each document. A negative $\Delta(F-S)$ means a smaller penalty for the foreign input. A negative $\Delta(R-F)$ would favor Signed on restoring the real prefix. We round each column independently.}
 \label{tab:context}
 \small
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
-Domain & Documents & $\Delta S$ & $\Delta(F-S)$ & $\Delta(R-F)$ & $\Delta R$ \\
+Domain and contrast & Documents & $S$ & $F-S$ & $R-F$ & $R$ \\
 \midrule
-Python & 18 & $-0.01702$ & $-0.01972$ & $+0.00236$ & $-0.03438$ \\
-English & 7 & $-0.02248$ & $-0.01973$ & $+0.01704$ & $-0.02518$ \\
+Python, Baseline & 18 & $0.70732$ & $+0.09699$ & $-0.08370$ & $0.72062$ \\
+Python, $\Delta$ & 18 & $-0.01702$ & $-0.01972$ & $+0.00236$ & $-0.03438$ \\
+English, Baseline & 7 & $1.47073$ & $+0.07618$ & $-0.08855$ & $1.45836$ \\
+English, $\Delta$ & 7 & $-0.02248$ & $-0.01973$ & $+0.01704$ & $-0.02518$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -251,9 +255,9 @@ English & 7 & $-0.02248$ & $-0.01973$ & $+0.01704$ & $-0.02518$ \\
 \noindent\textbf{Where the gain comes from.}
 Signed has lower loss on real 16K inputs in both domains (Table~\ref{tab:context}). It already leads on the short input and incurs a smaller penalty from unrelated text. Both models improve when the real prefix replaces that text. The baseline gains slightly more on Python and more on English. On English this last term offsets most of the advantage from the smaller penalty.
 
-For $\Delta R$, 95\% paired bootstrap intervals are $[-0.0485,-0.0214]$ on Python and $[-0.0416,-0.0095]$ on English (100,000 document resamples conditional on these seeds). Python differences are $-0.0328$, $-0.0346$ and $-0.0357$ across seeds. English has just seven documents. For seed 42 the English gap is $-0.0119$ and its interval spans zero.
+For $\Delta R$, 95\% paired bootstrap intervals are $[-0.0485,-0.0214]$ on Python and $[-0.0416,-0.0095]$ on English (100,000 document resamples conditional on these seeds). Python differences are $-0.0328$, $-0.0346$ and $-0.0357$ across seeds. With just seven English documents the interval is exploratory. Their seed-averaged differences range from $-0.06257$ to $+0.00281$. For seed 42 the English gap is $-0.0119$ and its interval spans zero.
 
-\paragraph{Does keeping the prefix beat truncation?}
+\smallskip\noindent\textbf{Does keeping the prefix beat truncation?}
 Adding the true prefix to the short input ($R-S$) changes baseline loss by $+0.01330$ on Python and $-0.01237$ on English. For Signed the changes are $-0.00406$ and $-0.01507$. The difference between models is clearer on Python ($-0.01735$, paired document interval $[-0.02972,-0.00436]$) than on English ($-0.00269$, $[-0.01156,+0.00559]$).
 
 \newpage
@@ -304,7 +308,7 @@ ExoFormer \citep{exoformer} asks whether one layer can simultaneously compute it
 The static control learns one $\tanh(b)$ per head. The nonnegative control clips negative $\tanh$ outputs and uses the right derivative at zero. Both start at zero. Clipping also removes gradients at negative inputs. In a 32-window probe the nonnegative variant has a mean absolute gate of 0.15--0.22 across seeds, compared with about 0.82 for Signed. The convex control uses $(1-g)v_{\mathrm{raw}}+gv^{(0)}$ with $g$ initially 0.05, changing both initialization and the coefficient on the raw value. A test of sign alone would need to control for gate activity and the magnitude of the copied signal.
 
 \paragraph{Transfer to smaller models.}
-In an exploratory study of byte-level Transformers and Gated DeltaNets (roughly 0.5M parameters), signed reuse improved over baseline in five of twelve comparisons spanning two training recipes and three seeds. With Muon and AdamW together, enabling direct feedback from the start raised loss relative to Detached in all six comparisons. The recipes also differ in learning rates, and gradient clipping was common. These comparisons share data and seeds. We cannot attribute the reversal to the optimizer alone (\href{https://github.com/AndreiBucur/anchor-kda/blob/main/paper/archive_probes/TRANSFER_RESULTS.md}{transfer results}).
+In an exploratory study of byte-level Transformers and Gated DeltaNets (roughly 0.5M parameters), signed reuse improved over baseline in five of twelve comparisons spanning two training recipes and three seeds. With Muon and AdamW together, enabling direct feedback from the start raised loss relative to Detached in all six comparisons. On AdamW Transformers, Signed beat Detached on every seed yet lost to Baseline on every seed. For Gated DeltaNet under the hybrid recipe, both late direction and norm restoration beat continued detachment on all three seeds. The recipes also differ in learning rates, and gradient clipping was common. These comparisons share data and seeds. We cannot attribute the reversal to the optimizer alone (\href{https://github.com/AndreiBucur/anchor-kda/blob/main/paper/archive_probes/TRANSFER_RESULTS.md}{transfer results}).
 
 \section{Conclusion}
 Later layers initially benefit from access to the first layer's values even when we block direct feedback. By 200M tokens, that advantage has faded. The model trained with feedback still improves on the baseline in both domains and all three seeds. Restoring the direction of the full activation gradient helps in short continuations, while a single scale factor applied to the ordinary gradient does not.
@@ -336,23 +340,26 @@ AI tools helped review the argument, revise the prose and format the manuscript 
 \section{Training details and earlier architecture comparisons}
 \label{sec:scaling}
 \footnotesize
-The matched study uses CUDA \texttt{bf16} with Flash Linear Attention \citep{yang2024fla}, four microbatches of eight 1,024-token sequences per update, and gradient clipping at 1. Some controls ran in separate GPU sessions. We use a 50/50 mixture of Python code (\texttt{codeparrot/\allowbreak codeparrot-clean}) and English educational text (\texttt{HuggingFaceFW/\allowbreak fineweb-edu}, \texttt{sample-10BT}). Text is tokenized with GPT-2 BPE ($V = 50{,}304$, \texttt{uint16}) and sampled randomly with replacement at $L_{\text{ref}} = 1{,}024$. Train/validation splits hash repository names (code) or document IDs (English) via MD5, reserving $2.5\text{M}$--$3.0\text{M}$ validation tokens per domain. In GPU pretraining scripts, rows missing metadata keys fall back to file paths, URLs, or process-level \texttt{hash(\allowbreak text[:64])}. We did not deduplicate across repositories or decontaminate external benchmarks.
+The matched study uses CUDA \texttt{bf16} with Flash Linear Attention \citep{yang2024fla}. Some controls ran in separate GPU sessions. We use a 50/50 mixture of Python code (\href{https://huggingface.co/datasets/codeparrot/codeparrot-clean}{CodeParrot Clean}) and English educational text (\texttt{HuggingFaceFW/\allowbreak fineweb-edu}, \texttt{sample-10BT}) \citep{penedo2024fineweb}. Text is tokenized with GPT-2 BPE \citep{radford2019gpt} ($V = 50{,}304$, \texttt{uint16}) and sampled randomly with replacement at $L_{\text{ref}} = 1{,}024$. Train/validation splits hash repository names (code) or document IDs (English) via MD5, reserving $2.5\text{M}$--$3.0\text{M}$ validation tokens per domain. The matched study falls back to paths or URLs and skips missing IDs. Earlier scripts could hash a text prefix instead. We did not deduplicate across repositories or decontaminate external benchmarks.
 
 We checked every contiguous 129-token sequence against a reference archive of 1,010,004,790 tokens (SHA-256 prefix \texttt{968125289c2a}) using full token equality. Earlier strided screens missed some matches. The scan excludes shorter and semantic matches from its scope and does not cover the separate 1.515B-token pool used at 164M. The archived stream is larger than the subset actually sampled.
 
-\paragraph{Models.}
-We use tied GPT-2 embeddings, RMSNorm, SwiGLU (hidden widths 688, 1,368 and 2,048), four-tap causal depthwise convolutions with SiLU, head normalization and sigmoid output gates. Groups of four layers place MLA third. Our local GDN hybrid uses scalar per-head decay, SiLU recurrent output gates and full-width gated attention \citep{yang2024gdn,qwen2025next}, rather than the decoupled channel-wise erase/write gates of Gated DeltaNet-2 \citep{gdn2_2026}. These dense local models differ from the production systems in scale, training data and attention details.
+\smallskip\noindent\textbf{Matched optimizer.}
+Muon \citep{jordan2024muon} updates hidden matrices with both dimensions at least 16, including the joint query, key and value projection. It uses Nesterov momentum 0.95 and five quintic Newton--Schulz steps. For an $m\times n$ weight we scale the update by $\sqrt{\max(1,m/n)}$. AdamW with betas $(0.9,0.95)$ handles the tied embeddings, convolutions, gate projections (\texttt{gates\_proj}), normalization parameters and remaining small tensors. Peak rates are 0.015 for Muon and 0.002 for AdamW. Both use decoupled weight decay 0.01.
+
+\smallskip\noindent\textbf{Models.}
+We use tied GPT-2 embeddings, RMSNorm \citep{zhang2019rms}, SwiGLU \citep{shazeer2020glu} (hidden widths 688, 1,368 and 2,048), four-tap causal depthwise convolutions with SiLU, head normalization and sigmoid output gates. Groups of four layers place MLA third. Our local GDN hybrid uses scalar per-head decay, SiLU recurrent output gates and full-width gated attention \citep{yang2024gdn,qwen2025next}, rather than the decoupled channel-wise erase/write gates of Gated DeltaNet-2 \citep{gdn2_2026}. These dense local models differ from the production systems in scale, training data and attention details.
 
 The 20M, 68M and 164M hybrids use 8, 12 and 16 layers, widths 256, 512 and 768, and heads of width 64. Peak rates for Muon \citep{jordan2024muon} and AdamW are 0.015/0.0025, 0.015/0.002 and 0.012/0.0015. The 80M-token AdamW control uses 0.001 with betas $(0.9,0.95)$ and weight decay 0.1. Each size has one main budget, so this study cannot fit a compute-optimal envelope \citep{hoffmann2022chinchilla}. Tables~\ref{tab:stage3} and~\ref{tab:scaling} summarize these earlier runs.
 
-For these earlier runs we used 32,768 tokens per step, 1K inputs, bf16 autocast, compilation and fused kernels where available, clipping at 1 and cosine decay to 5\% of peak after warmup. The matched 200M study uses eager execution and truncates its schedule as described in Section~\ref{sec:feedback}.
+Earlier runs used 32,768 tokens per step, 1K inputs, bf16 autocast, clipping at 1, cosine decay to 5\% of peak and compilation where available. Matched runs used eager execution.
 
 \begin{table}[!ht]
 \centering
 \caption{\textbf{68M 1.0B-token architecture comparison} (local implementations, RTX 4090, $262\text{K}$ held-out tokens/horizon). LAMB (500) reports word accuracy and (perplexity) on a 500-item LAMBADA screen. Conditional chunk paired $t$-statistics compare each same-host model against Kimi-KDA (\texttt{s42}); cross-host AnchorGDN (\texttt{s42}) reports raw $\Delta\text{bpb}$ vs.\ Qwen-GDN (\texttt{s42}).}
 \label{tab:stage3}
 \scriptsize
-\setlength{\tabcolsep}{2.6pt}
+\setlength{\tabcolsep}{1.8pt}
 \begin{tabular}{@{}lcccccc@{}}
 \toprule
 \textbf{Model (Seed)} & \textbf{Code 1K} & \textbf{Code 8K} & \textbf{Code 16K ($t$)} & \textbf{Eng 8K ($t$)} & \textbf{LAMB (500)} & \textbf{MiB / tok/s$^\dagger$} \\
@@ -365,7 +372,7 @@ Qwen-GDN (s42) & $0.6329$ & $0.6628$ & $0.8194$ ($+11.7$) & $1.1859$ ($+27.7$) &
 TF++ NoPE & $0.6597$ & $3.1025$ & $3.6201$ ($+25.1$) & $2.4177$ ($+56.0$) & $11.8\%$ ($2{,}285$) & $576.0$ / $137.0\text{K}$ \\
 \midrule
 \multicolumn{7}{@{}l}{\emph{Cross-host / follow-up 1.0B controls (AnchorGDN $\Delta$ vs.\ Qwen-GDN; TF++ = Transformer++, L4, \texttt{rope\_tf\_1b.json}):}} \\
-\textbf{AnchorGDN (s42)} & $0.6267$ & $0.5861$ & $0.6979$ ($-0.1215$) & $1.1464$ ($-0.0395$) & $12.4\%$ ($1{,}383$) & $144.6$ / $79.8\text{K}^*$ \\
+\textbf{AnchorGDN (s42)} & $0.6267$ & $0.5861$ & $0.6979$ ($\Delta{=}{-}0.1215$) & $1.1464$ ($\Delta{=}{-}0.0395$) & $12.4\%$ ($1{,}383$) & $144.6$ / $79.8\text{K}^*$ \\
 TF++ RoPE (Native) & $0.6352$ & $0.8014$ & $1.5829$ (---) & $1.3122$ (---) & --- & $576.0$ / --- \\
 TF++ RoPE+YaRN \citep{peng2024yarn} & $0.6352$ & $0.5815$ & $0.6734$ (---) & $1.1458$ (---) & --- & $576.0$ / --- \\
 \bottomrule
@@ -402,7 +409,7 @@ TF++ RoPE+YaRN \citep{peng2024yarn} & $0.6352$ & $0.5815$ & $0.6734$ (---) & $1.
 \end{tabular}
 \end{table}
 
-The horizon tables average chunk NLL over 262,144 tokens per domain and divide by corpus-wide bytes per token and $\log 2$. The 1K, 4K, 8K and 16K panels use 256, 64, 32 and 16 disjoint chunks respectively. Targets vary across lengths. These panels lack full overlap filtering. The paired $t$ statistics condition on chunks within a run. Repeated horizons cannot count as independent training replications. The 68M bundle trained about 0.9\% slower on average across the two KDA pairs at 1B tokens.
+We normalize chunk NLL by corpus bytes per token and $\log 2$. Horizons use different targets (262,144 tokens per domain in disjoint chunks) without full overlap filtering. Paired $t$ statistics condition on chunks within a run. The 68M bundle trained about 0.9\% slower on average across the two KDA pairs at 1B tokens.
 
 \clearpage
 \section{Separating components and measuring representations}
@@ -414,7 +421,7 @@ Alongside Eq.~\eqref{eq:v0}, the bundle sets $\beta=2\sigma(z)$ with bias $-1.2$
 
 \begin{table}[!ht]
 \centering
-\caption{\textbf{68M stepwise ablation and learning-rate check} ($40\text{M}$ tokens/run on NVIDIA A40, $262\text{K}$ held-out tokens/horizon). Conditional chunk paired $t$-statistics compare against \texttt{01\_kimi\_lr1x}. Variant \texttt{08} ran in a separate A40 session.}
+\caption{\textbf{68M stepwise ablation and learning-rate check} ($40\text{M}$ tokens/run on NVIDIA A40, $262\text{K}$ held-out tokens/horizon). Conditional chunk paired $t$-statistics compare against \texttt{01\_kimi\_lr1x}. Variant \texttt{08} ran separately without paired statistics. The $S_3$ peak for \texttt{04} disappears in both \texttt{05} and \texttt{08}, so this probe cannot isolate the write rate.}
 \label{tab:ablation}
 \scriptsize
 \setlength{\tabcolsep}{4.0pt}
@@ -439,14 +446,14 @@ Alongside Eq.~\eqref{eq:v0}, the bundle sets $\beta=2\sigma(z)$ with bias $-1.2$
 \end{table}
 
 \paragraph{Query scaling.}
-Following SSMax and work on inverse temperature \citep{nakanishi2025ssmax,invtemp2026}, the bundle multiplies each normalized query by $\mathrm{clamp}(1+\alpha_h(r_t-1),0.5,2.5)$ with learned head slope $\alpha_h$ initialized to 0.5. Fixed replacement therefore changes in-range predictions too. In the 2$\times$2 factorial experiment (Table~\ref{tab:factorial2x2}), the two learned-scaling arms ran in a separate L4 session, confounding this factor with hardware despite matching initial weights and batches.
+Following SSMax and work on inverse temperature \citep{nakanishi2025ssmax,invtemp2026}, let $r_t=\log(t+1)/\log(1025)$ at one-based position $t$. The bundle multiplies each normalized query by $\mathrm{clamp}(1+\alpha_h(r_t-1),0.5,2.5)$ with learned head slope $\alpha_h$ initialized to 0.5. Fixed replacement therefore changes in-range predictions too. In the 2$\times$2 factorial experiment (Table~\ref{tab:factorial2x2}), the two learned-scaling arms ran in a separate L4 session, confounding this factor with hardware despite matching initial weights and batches.
 
 \begin{table}[!ht]
 \centering
 \caption{\textbf{Training factorial at 68M parameters and 200M tokens.} All four arms use $\beta\in(0,1)$. Full denotes the original 1K sample. Legacy reproduces the earlier stride-64 target mask (82 Python and two English exclusions). C and E denote the original 19 Python and 20 English documents under native or common fixed inference.}
 \label{tab:factorial2x2}
 \scriptsize
-\setlength{\tabcolsep}{2.6pt}
+\setlength{\tabcolsep}{2.4pt}
 \begin{tabular}{@{}lcccccc@{}}
 \toprule
 \textbf{Arm (3-Seed Mean, 200M)} & \textbf{1K Full} & \textbf{1K Legacy} & \textbf{C-16K Nat.} & \textbf{C-16K Fix.} & \textbf{E-16K Nat.} & \textbf{E-16K Fix.} \\
@@ -459,11 +466,11 @@ Signed $v_0 + \text{Log-}N$ (\texttt{B16}--\texttt{B18}) & $\mathbf{0.99516}$ & 
 \end{tabular}
 \end{table}
 
-On the full 1K panel, signed alone delivers $94.3\%$ of the joint improvement and learned scaling alone delivers $7.9\%$. These standalone ratios include an interaction of $+0.000372$ bpb. Adding learned scaling after signed reuse reduces loss by 0.000927 bpb, with all three paired intervals spanning zero. At 16K under common fixed inference, combined training minus signed-only training gives $-0.003431$ bpb on Python (95\% document interval $[-0.011412,+0.003923]$) and $-0.007283$ on English ($[-0.015184,-0.000689]$). These comparisons include supplemental English documents of uncertain split membership (Appendix~\ref{sec:panels}). Similar means under different inference rules do not establish equivalence. Excluding the two prefix matches, signed-only minus baseline with fixed scaling is $-0.03434$ on Python ($[-0.04835,-0.02139]$) and $-0.01545$ on English ($[-0.02922,-0.00086]$), averaging seeds per document before resampling.
+On the full 1K panel, signed alone delivers $94.3\%$ of the joint improvement and learned scaling alone delivers $7.9\%$. These standalone ratios include an interaction of $+0.000372$ bpb. Adding learned scaling after signed reuse reduces loss by 0.000927 bpb, with all three paired intervals spanning zero. At 16K under common fixed inference, combined training minus signed-only training gives $-0.003431$ bpb on Python (95\% document interval $[-0.011412,+0.003923]$) and $-0.007283$ on English ($[-0.015184,-0.000689]$). These comparisons include supplemental English documents of uncertain split membership (Appendix~\ref{sec:panels}). Similar means under different inference rules do not establish equivalence. Excluding the two prefix matches, signed-only minus baseline with fixed scaling is $-0.03434$ on Python ($[-0.04835,-0.02139]$) and $-0.01545$ on English ($[-0.02922,-0.00086]$), averaging seeds per document before resampling. The Python estimate comes from a separate evaluation of the same documents as Table~\ref{tab:context}, with a small numerical difference.
 
 \clearpage
 \paragraph{Representation probes.}
-We evaluate 18 checkpoints in FP32 on 16 Python and 16 English windows (Table~\ref{tab:v0_mech_200m}). Two windows contain archive matches missed by the original strided filter. Effective rank per head is $\exp(H(p))$, with $p_i=\sigma_i^2/\sum_j\sigma_j^2$ for the singular values of the centered feature matrix \citep{roy2007effective}. Token cosine averages off-diagonal pairs over 256 tokens. We compare $v^{(0)}$ by cosine similarity to the matched baseline (except for the convex control) and to deeper values before and after mixing. For each window and layer we correlate $g$ with $c=\cos(v_{\mathrm{raw}},v^{(0)})$ across heads and tokens. Zero denotes the missing baseline gate.
+We evaluate 18 checkpoints in FP32 on 16 Python and 16 English windows (Table~\ref{tab:v0_mech_200m}). Two windows contain archive matches missed by the original strided filter. We report the effective rank of each head's centered covariance matrix $X^\top X/(L-1)$. Applying the definition of \citet{roy2007effective} to this matrix gives $\exp(H(p))$, with $p_i=\sigma_i^2/\sum_j\sigma_j^2$ for the singular values of the centered feature matrix $X$. Token cosine averages off-diagonal pairs over 256 tokens. We compare $v^{(0)}$ by cosine similarity to the matched baseline (except for the convex control) and to deeper values before and after mixing. For each window and layer we correlate $g$ with $c=\cos(v_{\mathrm{raw}},v^{(0)})$ across heads and tokens. Zero denotes the missing baseline gate.
 
 \begin{table}[!ht]
 \centering
@@ -494,7 +501,7 @@ We scored the final 512 targets at every input length in FP32 on an RTX 4090, di
 
 \begin{table}[!ht]
 \centering
-\caption{\textbf{Identical-target exact-byte bpb ($1\text{K}\to 16\text{K}$) and inference-time Log-$N$ controls} (10 disjoint held-out 16K spans/domain, exact same final 512 targets). $D(16\text{K}) = (\text{Anchor}_{16\text{K}} - \text{Anchor}_{1\text{K}}) - (\text{Kimi}_{16\text{K}} - \text{Kimi}_{1\text{K}})$ is difference-in-differences with 95\% paired bootstrap CI.}
+\caption{\textbf{Identical-target exact-byte bpb ($1\text{K}\to 16\text{K}$) and inference-time Log-$N$ controls} (10 disjoint held-out 16K spans/domain, exact same final 512 targets). $D(16\text{K}) = (\text{Anchor}_{16\text{K}} - \text{Anchor}_{1\text{K}}) - (\text{Kimi}_{16\text{K}} - \text{Kimi}_{1\text{K}})$ compares learned-scaling Anchor with unscaled Kimi, with 95\% paired bootstrap CI.}
 \label{tab:a1_a3}
 \scriptsize
 \setlength{\tabcolsep}{3.0pt}
@@ -655,6 +662,8 @@ LAMBADA asks the model to predict the final word of a passage. We split at the l
 
 Some words may be easier to predict even without repetition. For 179 distinct answers (547 items) observed in both groups, we compare the two gains within each answer and weight answers equally. The repeated-target advantage is 3.09 and 3.04 points, but both 95\% intervals from resampling answers span zero. Recurrence is associated with the gain. This analysis cannot establish copying as its mechanism.
 
+\clearpage
+\subsection{Perplexity and multiple-choice tasks}
 WikiText-103 perplexity falls by 5.45\% and 5.41\% respectively. Multiple-choice outcomes depend on scoring. At 68M, length-normalized HellaSwag accuracy rises by 2.45 percentage points while raw accuracy falls from 31.40\% to 31.25\%. At 164M no multiple-choice difference reaches nominal significance (Table~\ref{tab:zeroshot}). We did not decontaminate these external benchmarks.
 
 \begin{table}[!ht]
@@ -670,20 +679,19 @@ WikiText-103 perplexity falls by 5.45\% and 5.41\% respectively. Multiple-choice
 68M & TF++ RoPE (\texttt{s42}) & $70.93$ ($1.3496$) & $15.45\%$ ($1{,}444$) & $57.51\%$ & $34.75\%$ & $39.52\%$ & $49.72\%$ \\
  & Kimi-KDA (\texttt{s137}) & $63.75$ ($1.3158$) & $14.87\%$ ($1{,}388$) & $57.45\%$ & $35.20\%$ & $41.12\%$ & $50.99\%$ \\
  & \textbf{AnchorKDA (\texttt{s137})} & $\mathbf{60.28}$ ($\mathbf{1.2981}$) & $\mathbf{17.76\%}$ ($\mathbf{737}$) & $\mathbf{59.90\%}$ & $\mathbf{37.65\%}$ & $40.74\%$ & $49.72\%$ \\
- & $\Delta_{\text{A-K}}$ ($p$) & $-5.45\%$ ($-0.0179$) & $+2.89$ ($2.3\mathrm{e}{-12}$) & $+2.45$ ($0.0048$) & $+2.45$ ($0.0014$) & $-0.38$ ($0.67$) & $-1.26$ ($0.50$) \\
+ & $\Delta_{\text{A-K}}$ ($p$) & $-5.45\%$ ($-0.0179$ bpb) & $+2.89$ ($2.3\mathrm{e}{-12}$) & $+2.45$ ($0.0048$) & $+2.45$ ($0.0014$) & $-0.38$ ($0.67$) & $-1.26$ ($0.50$) \\
 \midrule
 164M & Kimi-KDA & $48.70$ ($1.2306$) & $19.12\%$ ($545$) & $59.90\%$ & $36.15\%$ & $43.48\%$ & $52.33\%$ \\
 (\texttt{s42}) & \textbf{AnchorKDA} & $\mathbf{46.07}$ ($\mathbf{1.2130}$) & $\mathbf{22.12\%}$ ($\mathbf{302}$) & $60.50\%$ & $37.10\%$ & $42.47\%$ & $51.14\%$ \\
- & $\Delta_{\text{A-K}}$ ($p$) & $-5.41\%$ ($-0.0178$) & $+3.01$ ($8.9\mathrm{e}{-12}$) & $+0.60$ ($0.51$) & $+0.95$ ($0.21$) & $-1.01$ ($0.21$) & $-1.18$ ($0.52$) \\
+ & $\Delta_{\text{A-K}}$ ($p$) & $-5.41\%$ ($-0.0178$ bpb) & $+3.01$ ($8.9\mathrm{e}{-12}$) & $+0.60$ ($0.51$) & $+0.95$ ($0.21$) & $-1.01$ ($0.21$) & $-1.18$ ($0.52$) \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 WikiText-103 uses 276 non-overlapping test chunks \citep{merity2016wikitext}. PIQA, ARC-Easy and WinoGrande use 1,838, 2,376 and 1,267 items \citep{bisk2020piqa,clark2018arc,sakaguchi2020winogrande}. HellaSwag \citep{zellers2019hellaswag} uses 2,000 validation items with the activity label and raw endings. The earlier 500-item screen omitted that label. LAMBADA discordant counts (bundle only, baseline only) are $(301,152)$ and $(336,181)$.
 
-\clearpage
 \subsection{Retrieval across context lengths}
-In the matched 200M-token study, hits are concentrated in individual seeds. All ten baseline hits at 8K with SWLA and fixed scaling come from seed 2026. All thirteen native 1K Signed hits come from seed 137 (\texttt{swla\_niah\_200m\_signed.json}). This is why we report the 16K results by seed in Table~\ref{tab:needles}.
+In the matched 200M-token study, hits are concentrated in individual seeds. All ten baseline hits at 8K with SWLA and fixed scaling come from seed 2026. All thirteen native 1K Signed hits come from seed 137 in this comparison. This is why we report the 16K results by seed in Table~\ref{tab:needles}.
 
 Table~\ref{tab:swla_niah} records the two-shot needle-retrieval screen on the earlier 68M and 164M checkpoints, where fixed Log-$N$ and SWLA raise 164M baseline accuracy to 14.4\% at 16K while the 164M AnchorKDA bundle scores 0.0\% across 4K--16K.
 
@@ -729,7 +737,7 @@ Table~\ref{tab:swla_niah} records the two-shot needle-retrieval screen on the ea
 We compare two ways to decode the same trained model. The optimization applies to both the baseline and the earlier AnchorKDA bundle. The L4 measurements isolate steady decoding after setup. The older RTX 4090 measurements include setup and an extra cache, so we withdraw the memory comparison for that experiment.
 
 \paragraph{Reusing projections.}
-The eager decoder expands all past latents through both key and value up-projections on each step. We implemented the QK-normalized MLA factorization of \citet{han2026qknormmla} for both local KDA models. For row latent $c_j$, key projection $u_{h,j}=c_jW_{uk,h}^\top$, inverse RMS $s_{h,j}=(\operatorname{mean}(u_{h,j}^2)+\varepsilon)^{-1/2}$ and gain $\gamma$, write $k_{h,j}=s_{h,j}(u_{h,j}\odot\gamma)$. The score and value identities are
+The eager decoder expands all past latents through both key and value up-projections on each step. We implemented the QK-normalized MLA factorization of \citet{han2026qknormmla} for both local KDA models. For row latent $c_j$, key projection $u_{h,j}=c_jW_{uk,h}^\top$, inverse RMS $s_{h,j}=(\operatorname{mean}(u_{h,j}^2)+\varepsilon)^{-1/2}$ and shared key gain $\gamma$ ($\varepsilon=10^{-6}$), write $k_{h,j}=s_{h,j}(u_{h,j}\odot\gamma)$. Let $d_h=64$ be the head width and $p_{h,j}$ the softmax weight for position $j$ in head $h$. Then
 \begin{equation}
     \label{eq:absorb}
         \frac{1}{\sqrt{d_h}}\langle q_h, k_{h,j} \rangle

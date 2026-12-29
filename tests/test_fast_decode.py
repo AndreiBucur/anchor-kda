@@ -1,4 +1,4 @@
-"""Exact numerical parity and state accounting tests for `fast_decode.py`."""
+"""Exact numerical parity and state accounting tests for `anchor_kda.decode`."""
 
 from __future__ import annotations
 

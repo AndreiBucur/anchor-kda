@@ -11,7 +11,7 @@ hardware, and prompts:
   3. `fused_absorbed` : `FastKDADecoder(..., absorb_mla=True)` (+H scalars/tok in MLA)
 
 Usage:
-  python3 -m benchmarks.decode --device cuda --dtype bf16 --out output/decode-new.json
+  python3 -m benchmarks.decode --device cuda --dtype bf16 --out runs/decode-new.json
 """
 
 from __future__ import annotations

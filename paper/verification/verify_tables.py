@@ -13,9 +13,11 @@ import re
 from pathlib import Path
 
 if __package__:
+    from . import feedback
     from . import table_rows as rows
     from . import revision_rows, tier_tables
 else:
+    import feedback
     import table_rows as rows
     import revision_rows, tier_tables
 
@@ -95,7 +97,7 @@ def _expected(main, tier):
 # Include headers because a changed column label can reverse a result even
 # when the body still agrees byte for byte with the generated numbers.
 HEADINGS = {
-    "context": r"Domain & Documents & \Delta S & \Delta(F-S) & \Delta(R-F) & \Delta R",
+    "context": r"Domain and contrast & Documents & S & F-S & R-F & R",
     "needles": r"Scaling & Seed & Base hits & Signed hits & Base NLL & Signed NLL & \Delta NLL",
     "repetition": "Scale & Base hits & Bundle hits & Repeated (4235) & Unseen (918) & Total gain",
     "decode_l4": "Model & Eager tok/s & Absorbed tok/s & Eager MiB & Absorbed MiB & Agreement",
@@ -156,7 +158,19 @@ def _prose(tex, main):
     steps = trajectory["summary"]["all_windows"]["steps"]
     early = steps["1220"]["arms"]
     early_gap = early["detached"]["mean_3seed"] - early["signed"]["mean_3seed"]
+    feedback.verify_switches(_load("paper/switch_logs.json"), _load("paper/continuation_results.json"))
+    probes = _load("paper/gradient_update_probe.json")
+    for tag in ("D01","D02"):
+        values = sorted(x["total_over_ordinary"] for x in probes[tag]["spans"])
+        rows.require(len(values)==8 and math.isclose(sum(values[3:5])/2,
+                     probes[tag]["medians"]["total_over_ordinary"]), "Pilot gradient ratios")
+    clause = tex.split("the median ratio")[-1].split("for the two Detached checkpoints")[0]
+    _decimals(clause, [f"{probes[t]['medians']['total_over_ordinary']:.2f}" for t in ("D01","D02")],
+              "Pilot gradient ratios")
+    seeds, sd, domains, interval = feedback.primary_contrast(trajectory)
     scores = [f"{detached:.5f}", f"{early_gap:.5f}", f"{detached-signed:.5f}",
+              *(f"{v:+.5f}" for v in seeds), f"{sd:.5f}",
+              *(f"{v:+.5f}" for v in (*domains,*interval)),
               f"{base-signed:.5f}", f"{gain:.2f}%"]
     for seed in rows.SEEDS:
         delta = main["signed"]["seeds"][seed]["mean"] - main["baseline"]["seeds"][seed]["mean"]

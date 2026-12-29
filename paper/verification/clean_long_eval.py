@@ -167,7 +167,7 @@ def build_clean_single_doc_pool(
         "stream_extra_eng": stream_extra_eng,
         "supplement": {
             **FINEWEB,
-            "partition": "run_plan1_58m._is_val_hash(id or url)",
+            "partition": "experiments.data._is_val_hash(id or url)",
             "skip_docs": FINEWEB_SKIP,
             "tokenizer": "gpt2",
         } if stream_extra_eng else None,

@@ -340,6 +340,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--device", default="cuda", choices=("cpu", "cuda", "mps"))
     parser.add_argument("--dtype", default="bf16", choices=("fp32", "bf16", "fp16"))
     parser.add_argument("--hellaswag-n", type=int, default=2000)
+    parser.add_argument("--ckpt-root",type=Path,default=REPO,help="Root of the historical checkpoint tree")
     parser.add_argument("--out", type=Path, default=OUT_PATH)
     args = parser.parse_args(argv)
 
@@ -365,10 +366,11 @@ def main(argv: list[str] | None = None) -> None:
         pair_summary: dict[str, Any] = {}
         for role in ("kimi", "anchor"):
             rel, expected_sha = roles[role]
-            ckpt_path = REPO / rel
+            ckpt_path = args.ckpt_root / rel
             with ckpt_path.open("rb") as f:
                 actual_sha = hashlib.file_digest(f, "sha256").hexdigest()
-            assert actual_sha == expected_sha, f"SHA-256 mismatch for {pname} {role}"
+            if not (actual_sha == expected_sha):
+                raise ValueError(f"SHA-256 mismatch for {pname} {role}")
             print(f"[zeroshot] Evaluating {pname} {role} ({actual_sha[:12]})...", flush=True)
             model, _ = _load_checkpoint_model(ckpt_path, device)
             raw, summ = evaluate_single_model_zeroshot(model, enc, benches, device, amp_dtype)

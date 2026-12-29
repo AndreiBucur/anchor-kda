@@ -54,12 +54,17 @@ def score(model, device, seqs, enc, mode, trace, token_losses=None):
         stack.callback(hook.remove)
         for i, (block, kind) in enumerate(zip(model.blocks, model.block_types)):
             if kind == "mla" and mode in ("real", "donor", "shifted"):
-                stack.enter_context(patch.object(block, "use_logn_mla", True))
-                stack.enter_context(
-                    patch.object(
-                        block, "_apply_logn", fixed_scaling(3072 if mode == "shifted" else 0)
-                    )
-                )
+                scale = fixed_scaling(3072 if mode == "shifted" else 0)
+                if hasattr(block, "_apply_logn"):
+                    stack.enter_context(patch.object(block, "use_logn_mla", True))
+                    stack.enter_context(patch.object(block, "_apply_logn", scale))
+                else:
+                    # Plain Kimi MLA exposes normalized queries as [B, L, H, d].
+                    def scale_query(module, args, q, apply=scale):
+                        pos = torch.arange(1, q.shape[1] + 1, device=q.device).view(1, -1, 1, 1)
+                        return apply(q, pos)
+
+                    stack.callback(block.q_norm.register_forward_hook(scale_query).remove)
             if getattr(block, "use_gated_v0", False) and mode == "packed":
 
                 def record(h, gate=block.value_gate, index=i):

@@ -54,7 +54,8 @@ def select(rows, domain, prefix, enc, n_packed=256, n_long=64):
             break
     if offset != len(prefix) or len(long) != n_long or len(packed) < n_packed * 1025:
         raise ValueError("Incomplete evaluation data")
-    assert not set(long_ids).intersection(packed_ids)
+    if set(long_ids).intersection(packed_ids):
+        raise ValueError("Document identity shared between evaluation pools")
     return (
         np.asarray(packed[: n_packed * 1025], dtype=np.uint16).reshape(n_packed, 1025),
         np.asarray(long, dtype=np.uint16),
@@ -75,12 +76,17 @@ def build(pilot, out, domain):
         if domain == "code"
         else ("HuggingFaceFW/fineweb-edu", "sample-10BT")
     )
-    ds = load_dataset(name, cfg, split="train", streaming=True)
+    metadata = json.loads((pilot / "data/meta.json").read_text())
+    revision = metadata.get("revisions", {}).get(domain)
+    ds = load_dataset(name, cfg, split="train", streaming=True, revision=revision)
     prefix = np.fromfile(pilot / "data" / f"val_{domain}.bin", dtype=np.uint16)
-    assert (
+    if not (
         sha(prefix.tobytes())
         == json.loads((pilot / "verified.json").read_text())[f"data/val_{domain}.bin"]
-    )
+    ):
+        raise ValueError(
+            'Check failed: sha(prefix.tobytes()) == json.loads((pilot / "verified.json").read_text())[f"data/val_{domain}.bin"]'
+        )
     print(domain, "Verifying pilot stream and collecting new IDs", flush=True)
     packed, docs, manifest = select(ds, domain, prefix, enc)
     out.mkdir(exist_ok=True, parents=True)
@@ -89,6 +95,7 @@ def build(pilot, out, domain):
     manifest.update(
         sha256=sha(path.read_bytes()),
         dataset=name,
+        revision=revision,
         config=cfg,
         packed_count=len(packed),
         doc_count=len(docs),

@@ -37,6 +37,35 @@ class BaseArchitecture(nn.Module):
         """Return initial internal state (memory, fast weights, KV cache, etc.)."""
         return None
 
+    def forward(
+        self, tokens: torch.Tensor, state: Any = None, feedback: torch.Tensor | None = None
+    ):
+        return self.forward_sequence(tokens, state=state, feedback=feedback)
+
+    def forward_sequence(
+        self, tokens: torch.Tensor, state: Any = None, feedback: torch.Tensor | None = None
+    ):
+        """Continue a populated cache causally. Subclasses parallelize the initial prefix."""
+        batch, length = tokens.shape
+        if not length:
+            raise ValueError("Expected at least one token")
+        if state is None:
+            state = self.init_state(batch, tokens.device)
+        outputs = []
+        steps = 0.0
+        aux = []
+        for t, token in enumerate(tokens.unbind(1)):
+            fb = None if feedback is None else feedback[:, t]
+            logits, state, info = self.step(token, state, feedback=fb)
+            outputs.append(logits)
+            steps += (info or {}).get("compute_steps", 1.0)
+            if info and info.get("aux_loss") is not None:
+                aux.append(info["aux_loss"])
+        summary = {"compute_steps": steps / length}
+        if aux:
+            summary["aux_loss"] = sum(aux) / length
+        return torch.stack(outputs, dim=1), state, summary
+
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 

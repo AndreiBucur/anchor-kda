@@ -84,7 +84,8 @@ def swla_chunkwise_kda(
     """
     B, H, L, d_k = q.shape
     d_v = v.size(-1)
-    assert 0 < stride <= window_size
+    if not (0 < stride <= window_size):
+        raise ValueError('Check failed: 0 < stride <= window_size')
     if L <= window_size:
         S0 = torch.zeros(B, H, d_k, d_v, device=q.device, dtype=v.dtype)
         o, _ = fast_chunkwise_kda(q, k, v, alpha, beta, S0, chunk_size=chunk_size)
@@ -137,7 +138,8 @@ def swla_chunkwise_kda(
         pieces.append(ow[:, :, prev_end - start :])
 
     out = torch.cat(pieces, dim=2)
-    assert out.size(2) == L
+    if not (out.size(2) == L):
+        raise ValueError('Check failed: out.size(2) == L')
     return out
 
 
@@ -174,7 +176,7 @@ def forward_swla_mla(
                 pos = torch.arange(1, L + 1, device=device, dtype=torch.float32).view(1, 1, L, 1)
                 scale = (torch.log(pos + 1.0) / ref_log).clamp(min=1.0).to(q.dtype)
                 q = q * scale
-            elif getattr(blk, "use_logn_mla", False):
+            elif getattr(blk, "use_logn_mla", False) or getattr(blk, "fixed_logn", False):
                 pos = torch.arange(1, L + 1, device=device, dtype=torch.float32).view(1, 1, L, 1)
                 q = blk._apply_logn(q, pos)
 
@@ -190,6 +192,8 @@ def forward_swla_mla(
             x = x + blk.w_down(F.silu(blk.w_gate(h2)) * blk.w_up(h2))
             continue
 
+        if getattr(blk, "use_novelty", False) or getattr(blk, "use_novelty_alpha", False):
+            raise ValueError("SWLA evaluation does not support novelty modulation")
         # KDA layer (supports both KimiKDABlock and NEXUS7KDABlock)
         H = blk.n_heads
         if getattr(blk, "use_x0_skip", False):
@@ -319,6 +323,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--window", type=int, default=1024)
     parser.add_argument("--stride", type=int, default=256)
     parser.add_argument("--models", nargs="+", default=["anchor_68m_s137", "kimi_68m_s137"])
+    parser.add_argument("--ckpt-root",type=Path,default=REPO,help="Root of the historical checkpoint tree")
     parser.add_argument("--out", type=Path, default=OUT_PATH)
     args = parser.parse_args(argv)
 
@@ -345,10 +350,11 @@ def main(argv: list[str] | None = None) -> None:
 
     for key in args.models:
         rel, expected_sha = CHECKPOINTS[key]
-        ckpt_path = REPO / rel
+        ckpt_path = args.ckpt_root / rel
         with ckpt_path.open("rb") as f:
             actual_sha = hashlib.file_digest(f, "sha256").hexdigest()
-        assert actual_sha == expected_sha, f"SHA-256 mismatch for {key}: {actual_sha}"
+        if not (actual_sha == expected_sha):
+            raise ValueError(f"SHA-256 mismatch for {key}: {actual_sha}")
         model, _ = _load_checkpoint_model(ckpt_path, device)
         model.eval()
         m_out: dict[str, Any] = {"sha256": actual_sha, "conditions": {}}

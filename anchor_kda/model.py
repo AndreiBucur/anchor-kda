@@ -71,15 +71,6 @@ class AnchorKDA(NEXUS7KDA):
             )
         )
 
-    def forward(
-        self,
-        tokens: torch.Tensor,
-        state: Any = None,
-        feedback: Optional[torch.Tensor] = None,
-    ) -> tuple[torch.Tensor, Any, dict[str, Any]]:
-        """Standard PyTorch forward alias delegating to `forward_sequence`."""
-        return self.forward_sequence(tokens, state=state, feedback=feedback)
-
 
 class AnchorGDN(AnchorGDNHybrid):
     """Exact paper AnchorGDN (3:1 Qwen-style GDN + NoPE Gated Attn with Anchor upgrades)."""
@@ -100,15 +91,6 @@ class AnchorGDN(AnchorGDNHybrid):
                 extra=extra,
             )
         )
-
-    def forward(
-        self,
-        tokens: torch.Tensor,
-        state: Any = None,
-        feedback: Optional[torch.Tensor] = None,
-    ) -> tuple[torch.Tensor, Any, dict[str, Any]]:
-        """Standard PyTorch forward alias delegating to `forward_sequence`."""
-        return self.forward_sequence(tokens, state=state, feedback=feedback)
 
 
 def _resolve_preset(

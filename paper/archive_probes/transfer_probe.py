@@ -31,18 +31,21 @@ def digest(a):
     return hashlib.sha256(a).hexdigest()
 
 
-def data():
+def data(data_root=None):
     enc = tiktoken.get_encoding("gpt2")
     def raw(tokens):
         return enc.decode_bytes(tokens.tolist()).replace(b"<|endoftext|>",b"\n\n")
     # Deterministic slices spread over the full training cache, independent of validation.
-    src=np.memmap(CACHE/"pilot40/data/train.bin",mode="r",dtype=np.uint16)
+    train_dir = data_root if data_root else CACHE/"pilot40"
+    hold_dir = data_root if data_root else CACHE
+    src=np.memmap(train_dir/"data/train.bin",mode="r",dtype=np.uint16)
     starts=np.linspace(0,len(src)-32768,64,dtype=int)
     pool=np.frombuffer(b"\n\n".join(raw(src[i:i+32768]) for i in starts),dtype=np.uint8)
     dev={}
     for domain in ("code","eng"):
-        file=CACHE/"hold200"/f"{domain}.npz"
-        assert digest(file.read_bytes())==json.loads(file.with_suffix(".json").read_text())["sha256"]
+        file=hold_dir/"hold200"/f"{domain}.npz"
+        if not (digest(file.read_bytes())==json.loads(file.with_suffix(".json").read_text())["sha256"]):
+            raise ValueError('Check failed: digest(file.read_bytes())==json.loads(file.with_suffix(".json").read_text())["sha256"]')
         with np.load(file) as saved:
             # One equal-length byte window per packed example.
             dev[domain]=torch.tensor(np.stack([np.frombuffer(raw(x)[:LENGTH+1],np.uint8)
@@ -144,7 +147,8 @@ def evaluate(model,dev):
     out={}
     for d,seq in dev.items():
         scores=torch.cat([forward_loss(model,b).mean(1) for b in seq.split(16)])/math.log(2)
-        assert torch.isfinite(scores).all()
+        if not (torch.isfinite(scores).all()):
+            raise ValueError('Check failed: torch.isfinite(scores).all()')
         out[d]=scores.tolist()
     model.train()
     return out
@@ -213,9 +217,9 @@ def train(family,arm,seed,inputs,dev,steps=STEPS,source=None,muon=False):
     return log,saved
 
 
-def run(output,smoke=False,muon=False):
+def run(output,smoke=False,muon=False,data_root=None):
     torch.set_num_threads(3)
-    pool,dev=data()
+    pool,dev=data(data_root)
     data_id={"train":digest(pool),**{d:digest(t.numpy()) for d,t in dev.items()}}
     result=dict(torch=str(torch.__version__),device="cpu",steps=STEPS,fork=FORK,batch_size=BS,
                 length=LENGTH,optimizer="MuonAdamW" if muon else "AdamW",data=data_id,runs={})
@@ -235,11 +239,14 @@ def run(output,smoke=False,muon=False):
                     snapshot=state
                 row["batch_hash"]=digest(inputs.numpy())
                 rows[arm]=row
-                assert row["init"]==rows["base"]["init"]
+                if not (row["init"]==rows["base"]["init"]):
+                    raise ValueError('Check failed: row["init"]==rows["base"]["init"]')
                 ref="restore" if arm in SWITCHES else "base"
-                assert row["initial_loss"]==rows[ref]["initial_loss"]
+                if not (row["initial_loss"]==rows[ref]["initial_loss"]):
+                    raise ValueError('Check failed: row["initial_loss"]==rows[ref]["initial_loss"]')
                 if arm in SWITCHES:
-                    assert row["fork_loss"]==rows["detached"]["fork_loss"]
+                    if not (row["fork_loss"]==rows["detached"]["fork_loss"]):
+                        raise ValueError('Check failed: row["fork_loss"]==rows["detached"]["fork_loss"]')
                 print(tag,arm,round(row["final"],6),round(row["seconds"],2),flush=True)
                 tmp=output.with_suffix(".tmp")
                 tmp.write_text(json.dumps(result,allow_nan=False)+"\n")
@@ -251,5 +258,6 @@ if __name__=="__main__":
     p.add_argument("--out",type=Path,default=Path(__file__).with_suffix(".json"))
     p.add_argument("--smoke",action="store_true")
     p.add_argument("--muon",action="store_true")
+    p.add_argument("--data-root",type=Path,help="Directory containing data/train.bin and hold200")
     args=p.parse_args()
-    run(args.out,args.smoke,args.muon)
+    run(args.out,args.smoke,args.muon,args.data_root)

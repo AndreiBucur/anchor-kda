@@ -86,6 +86,7 @@ def context(data: dict | str | Path | None = None) -> list[list[str]]:
         ref_target_bytes = first_sec["target_bytes"]
         ref_donors = first_sec["foreign_control"]["donor_indices"]
 
+        baseline = []
         seed_d1k: list[float] = []
         seed_dfgn_1k: list[float] = []
         seed_dreal_fgn: list[float] = []
@@ -139,6 +140,8 @@ def context(data: dict | str | Path | None = None) -> list[list[str]]:
 
             b1k, bfgn, b16k = vecs["base"]
             s1k, sfgn, s16k = vecs["signed"]
+            baseline.append([fmean(b1k), fmean(bfgn)-fmean(b1k),
+                             fmean(b16k)-fmean(bfgn), fmean(b16k)])
             seed_d1k.append(fmean(s - b for s, b in zip(s1k, b1k, strict=True)))
             seed_dfgn_1k.append(fmean((sf - s) - (bf - b) for sf, s, bf, b in zip(sfgn, s1k, bfgn, b1k, strict=True)))
             seed_dreal_fgn.append(fmean((s16 - sf) - (b16 - bf) for s16, sf, b16, bf in zip(s16k, sfgn, b16k, bfgn, strict=True)))
@@ -163,8 +166,11 @@ def context(data: dict | str | Path | None = None) -> list[list[str]]:
             require(abs((dfgn_1k + dreal_fgn) - cdom["seed_averaged_real_minus_short_16k"]["a_minus_b"]) <= 1e-5,
                     f"Contrast real-short 16K mismatch for {dom}")
 
+        short, penalty, restoration, real = map(fmean, zip(*baseline, strict=True))
+        rows.append([domain_label + ", Baseline", str(n_docs), f"{short:.5f}",
+                     f"{penalty:+.5f}", f"{restoration:+.5f}", f"{real:.5f}"])
         rows.append([
-            domain_label,
+            domain_label + r", \Delta",
             f"{n_docs:d}",
             f"{d1k:+.5f}",
             f"{dfgn_1k:+.5f}",

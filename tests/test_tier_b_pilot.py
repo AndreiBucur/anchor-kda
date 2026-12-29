@@ -57,3 +57,17 @@ def test_pilot_eval(tmp_path):
     assert trace and not any(
         b.use_logn_mla for b, t in zip(model.blocks, model.block_types) if t == "mla"
     )
+
+
+def test_plain_kimi_4k_scaling():
+    from experiments.backbone import build_arch
+
+    cfg = dict(PRESETS["dryrun"], vocab_size=128)
+    model = build_arch("kda", cfg, 42).eval()
+    enc = SimpleNamespace(decode_bytes=lambda ids: bytes(len(ids)))
+    x = np.arange(1025)[None, :] % 128
+    vals = [
+        score(model, torch.device("cpu"), x, enc, mode, {})
+        for mode in ("short", "shifted", "short")
+    ]
+    assert vals[0] == vals[2] and vals[0] != vals[1]

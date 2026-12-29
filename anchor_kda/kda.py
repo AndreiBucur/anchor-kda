@@ -103,7 +103,7 @@ def fast_chunkwise_kda(
     """
     B, H, L, d_k = q.shape
     d_v = v.size(-1)
-    orig_dtype = q.dtype
+    orig_dtype = v.dtype
 
     if _try_fla_chunk_kda is not None and q.is_cuda:
         fla_out = _try_fla_chunk_kda(q, k, v, alpha, beta, S0)

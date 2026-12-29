@@ -133,7 +133,8 @@ def paired_bpb_diff(per_seq_a: Sequence[float], per_seq_b: Sequence[float]) -> d
     """Compute paired `mean(A - B) ± SE` and z-score on identical held-out chunks."""
     a = np.asarray(per_seq_a, dtype=np.float64)
     b = np.asarray(per_seq_b, dtype=np.float64)
-    assert len(a) == len(b) and len(a) > 0
+    if not (len(a) == len(b) and len(a) > 0):
+        raise ValueError('Check failed: len(a) == len(b) and len(a) > 0')
     diff = a - b
     mean_d = float(diff.mean())
     se_d = float(diff.std(ddof=1) / math.sqrt(len(diff))) if len(diff) > 1 else 0.0
@@ -480,7 +481,6 @@ def evaluate_zero_shot_state_tracking(
         val_toks = {s: tok.encode(f" {s}")[0] for s in ("0", "1", "2", "3")}
     else:
         val_toks = {"0": 11, "1": 12, "2": 13, "3": 14}
-    val_ids = [val_toks[k] for k in ("0", "1", "2", "3")]
 
     demo = (
         "# state_trace_demo.py\n"
@@ -1073,7 +1073,7 @@ def main() -> None:
         description="Gold-Standard 262K±SE + NIAH (1K->16K) + State-Tracking + Public Bench Evaluator"
     )
     p.add_argument(
-        "--ckpt", required=True, help="Checkpoint saved by train_cuda.py / Stage 2 / Stage 3"
+        "--ckpt", required=True, help="Path to model checkpoint"
     )
     p.add_argument(
         "--data-dir", default=None, help="Directory with val_code.bin, val_eng.bin, and meta.json"

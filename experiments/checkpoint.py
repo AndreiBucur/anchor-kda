@@ -67,7 +67,7 @@ def _load_checkpoint_model(
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     if not isinstance(ck, dict) or "model" not in ck:
         raise ValueError(
-            f"Unsupported checkpoint format in {ckpt_path}; expected dict saved by train_cuda.py"
+            f"Unsupported checkpoint format in {ckpt_path}; expected a dictionary with model weights"
         )
 
     arch = str(ck["arch"])

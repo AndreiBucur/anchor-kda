@@ -79,7 +79,8 @@ def _cluster_block_bootstrap(
 ) -> dict[str, Any]:
     """Paired cluster bootstrap preserving the original 8-window contiguous blocks."""
     n_blocks = len(a_code) // block_size
-    assert len(a_code) == len(a_eng) == n_blocks * block_size
+    if not (len(a_code) == len(a_eng) == n_blocks * block_size):
+        raise ValueError('Check failed: len(a_code) == len(a_eng) == n_blocks * block_size')
 
     def _block_stats(a: np.ndarray, b: np.ndarray, keep: list[int]) -> tuple[np.ndarray, np.ndarray]:
         mask = np.zeros(len(a), dtype=bool)
@@ -178,18 +179,18 @@ def summarize_tier_a_clean(tier_a: dict[str, Any], code_hits: list[int], eng_hit
     return out
 
 
-def rebuild() -> dict[str, Any]:
+def rebuild(archive_root: Path = REPO) -> dict[str, Any]:
     route_manifest = json.loads((PAPER / "archive_probes" / "route_manifest.json").read_text(encoding="utf-8"))
     tier_a = json.loads((PAPER / "tier_a_results.json").read_text(encoding="utf-8"))
     optb = json.loads((PAPER / "option_b_results.json").read_text(encoding="utf-8"))
 
-    train_path = REPO / "rung2_gpu/runs/pilot40/data/train.bin"
+    train_path = archive_root / "rung2_gpu/runs/pilot40/data/train.bin"
     train_sha = _sha256(train_path)
     if train_sha != route_manifest["train_sha256"]:
         raise ValueError("train.bin SHA-256 mismatch")
     train = np.memmap(train_path, dtype=np.uint16, mode="r")
 
-    hold_dir = REPO / "rung2_gpu/runs/hold200"
+    hold_dir = archive_root / "rung2_gpu/runs/hold200"
     hold_sha: dict[str, str] = {}
     panels = {}
     for dom in ("code", "eng"):
@@ -201,7 +202,7 @@ def rebuild() -> dict[str, Any]:
             panels["hold_" + dom] = data["packed"]
         np.testing.assert_equal(panels["hold_" + dom].shape, (256, 1025))
 
-    ta_path = REPO / "rung1/cache/tier_a_holdout.json"
+    ta_path = archive_root / "rung1/cache/tier_a_holdout.json"
     ta_sha = _sha256(ta_path)
     if ta_sha != tier_a["tier_a_holdout.json_sha256"]:
         raise ValueError("tier_a_holdout.json SHA-256 mismatch")
@@ -219,7 +220,7 @@ def rebuild() -> dict[str, Any]:
         raw_200m[arm] = {}
         for sd, run_dir, tag in entries:
             rel = f"runs/{run_dir}/results/{tag}/dev6103.json"
-            path = REPO / "rung2_gpu" / rel
+            path = archive_root / "rung2_gpu" / rel
             if _sha256(path) != reference["sha256"][rel]:
                 raise ValueError(f"{rel} SHA-256 mismatch")
             dev = json.loads(path.read_text(encoding="utf-8"))
@@ -402,12 +403,13 @@ def verify(report_path: Path = OUT_PATH) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Audit exact 129-token train/val overlaps.")
+    parser.add_argument("--archive-root",type=Path,default=REPO,help="Directory containing the historical rung1 and rung2_gpu inputs")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--rebuild", action="store_true", help="Rescan local train.bin and write paper/overlap_audit_exact.json.")
     group.add_argument("--verify", action="store_true", help="Check exact and legacy reports against committed evidence (default).")
     args = parser.parse_args(argv)
     if args.rebuild:
-        rebuild()
+        rebuild(args.archive_root)
     verify()
     verify(LEGACY_PATH)
 

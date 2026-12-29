@@ -21,6 +21,8 @@ def prepare_mixed_dataset(
     target_val_each: int = 2_500_000,
     dry_run: bool = False,
     require_ids: bool = False,
+    code_revision: str | None = None,
+    eng_revision: str | None = None,
 ) -> dict[str, Any]:
     """Stream 50% real Python (`codeparrot-clean`) + 50% real English (`fineweb-edu`) into uint16 .bin files."""
     meta_path = data_dir / "meta.json"
@@ -61,9 +63,19 @@ def prepare_mixed_dataset(
         f"+ {target_val_each / 1e6:.1f}M val each...",
         flush=True,
     )
-    ds_code = iter(load_dataset("codeparrot/codeparrot-clean", split="train", streaming=True))
+    ds_code = iter(
+        load_dataset(
+            "codeparrot/codeparrot-clean", revision=code_revision, split="train", streaming=True
+        )
+    )
     ds_eng = iter(
-        load_dataset("HuggingFaceFW/fineweb-edu", name="sample-10BT", split="train", streaming=True)
+        load_dataset(
+            "HuggingFaceFW/fineweb-edu",
+            name="sample-10BT",
+            revision=eng_revision,
+            split="train",
+            streaming=True,
+        )
     )
 
     half_train = target_train_tokens // 2
@@ -164,6 +176,7 @@ def prepare_mixed_dataset(
 
     meta = {
         "vocab_size": VOCAB_SIZE,
+        "revisions": {"code": code_revision, "eng": eng_revision},
         "train_tokens": code_tr_tok + eng_tr_tok,
         "train_code_tokens": code_tr_tok,
         "train_eng_tokens": eng_tr_tok,
@@ -183,9 +196,18 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("data"))
+    parser.add_argument("--code-revision", help="CodeParrot dataset commit")
+    parser.add_argument("--eng-revision", help="FineWeb-Edu dataset commit")
     args = parser.parse_args()
     args.root.mkdir(parents=True, exist_ok=False)
-    prepare_mixed_dataset(args.root / "data", 1_010_000_000, 3_000_000, require_ids=True)
+    prepare_mixed_dataset(
+        args.root / "data",
+        1_010_000_000,
+        3_000_000,
+        require_ids=True,
+        code_revision=args.code_revision,
+        eng_revision=args.eng_revision,
+    )
     signatures = {}
     for part in ("train", "val_code", "val_eng"):
         rel = f"data/{part}.bin"

@@ -94,3 +94,97 @@ def test_nonnegative_gates_open_without_changing_initial_output():
                 assert torch.all(b.value_gate(h) < 0)
             else:
                 assert torch.all(b.value_gate(h) == 0)
+
+
+def test_repeated_switches_remove_hooks():
+    model = matched_model("detached", 42, PRESETS["dryrun"], True)[0]
+    stats = []
+    for mode in ("direction", "off", "strength", "on", "direction", "direction"):
+        stats.clear()
+        switch(model, mode, stats)
+        model(torch.arange(32)[None, :])[0].sum().backward()
+        assert len(stats) == int(mode in ("direction", "strength"))
+
+
+@pytest.mark.parametrize("mode,dims", [("per_token", (1, 3)), ("per_head", (0, 2, 3))])
+def test_group_norms(mode, dims):
+    x = torch.zeros(2, 3, 7, 5, requires_grad=True)
+    u, d = torch.randn_like(x), torch.randn_like(x)
+    (x * u + gradient_split(x, mode) * d).sum().backward()
+    torch.testing.assert_close(x.grad.norm(p=2, dim=dims), u.norm(p=2, dim=dims))
+
+
+def test_external_resume_preserves_saved_digest_and_checks_batch(tmp_path):
+    stream = MemmapTokenStream(None, 4096)
+    train("D03", tmp_path, stream, 4096, True, stop=1, snapshots=(1,))
+    path = tmp_path / "D03/snapshot1.pt"
+    ck = torch.load(path, weights_only=True)
+    assert (tmp_path / "D03/resume.pt").exists()
+    ck["shared_sha256"] = "b" * 64
+    torch.save(ck, path)
+    out = tmp_path / "restart"
+    out.mkdir()
+    with pytest.warns(RuntimeWarning, match="initialization"):
+        train("D03", out, stream, 4096, True, resume=True, checkpoint=path)
+    assert torch.load(out / "D03/resume.pt", weights_only=True)["shared_sha256"] == "b" * 64
+    ck["batch_sha256"] = "a" * 64
+    torch.save(ck, path)
+    out = tmp_path / "invalid"
+    out.mkdir()
+    with pytest.warns(RuntimeWarning), pytest.raises(ValueError, match="stream mismatch"):
+        train("D03", out, stream, 4096, True, resume=True, checkpoint=path)
+
+
+def test_parent_and_branch_match(tmp_path):
+    import json
+    from experiments.training import compare_control
+
+    stream = MemmapTokenStream(None, 4096)
+    train("D01", tmp_path, stream, 4096, True, stop=4, snapshots=(1,))
+    rows = (tmp_path / "D01/progress.jsonl").read_text().splitlines()
+    control = {r["step"]: r for r in map(json.loads, rows)}
+    root = tmp_path / "switched"
+    root.mkdir()
+    train(
+        "D01",
+        root,
+        stream,
+        4096,
+        True,
+        stop=4,
+        resume=True,
+        branch="direction",
+        control=control,
+        checkpoint=tmp_path / "D01/snapshot1.pt",
+        expected_step=1,
+    )
+    assert not (root / "D01/resume.pt").exists()
+    for change in (dict(loss=1000), dict(batch_sha256="bad")):
+        with pytest.raises(ValueError):
+            compare_control(control[2] | change, control[2], first=True)
+
+
+def test_custom_data_opt_in(tmp_path):
+    from experiments.train import verify_inputs
+
+    for folder in ("data", "hold200"):
+        (tmp_path / folder).mkdir()
+    for file in ("data/train.bin", "hold200/code.npz", "hold200/eng.npz"):
+        (tmp_path / file).write_bytes(file.encode())
+    ref = {"train_bin_sha256": "wrong"}
+    with pytest.raises(ValueError, match="differ"):
+        verify_inputs(tmp_path, ref, False)
+    with pytest.warns(RuntimeWarning):
+        actual = verify_inputs(tmp_path, ref, True)
+    assert actual["paper_data_match"] is False
+    assert verify_inputs(tmp_path, actual, False)["paper_data_match"] is True
+
+
+def test_all_matched_arms_and_steps():
+    from experiments.training import plan, RECIPE
+
+    arms = plan()
+    assert len(arms) == 18 and set(a[2] for a in arms.values()) == {200}
+    assert arms["C03"] == ("convex", 2026, 200)
+    assert arms["T03"] == ("half_tanh", 2026, 200)
+    assert {2441, 4882, *RECIPE["thorough"]} <= set(RECIPE["evaluation_steps"])

@@ -4,6 +4,9 @@ import hashlib
 import json
 import math
 import time
+import tomllib
+import warnings
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -14,28 +17,17 @@ from experiments.backbone import MemmapTokenStream as MemmapTokenStream
 from experiments.optimizer import MuonAdamW
 
 # Same 1B-token schedule for full and truncated runs, rounded down to whole steps.
-SEEDS = (42, 137, 2026)
+RECIPE = tomllib.loads(Path(__file__).with_name("configs").joinpath("matched.toml").read_text())
+ARMS = {k: v for k, v in RECIPE.items() if isinstance(v, dict)}
 BATCH_TOKENS = 32768
-VARIANTS = ("base", "signed", "static", "positive", "logn", "signed_logn", "signed_logn_hh")
 
 
 def plan():
-    rows = [(name, seed, 1000) for seed in SEEDS for name in VARIANTS[:2]]
-    rows += [
-        (name, seed, 200)
-        for name in VARIANTS[2:]
-        for seed in (SEEDS[:2] if name.endswith("_hh") else SEEDS)
-    ]
-    return {f"B{i:02}": row for i, row in enumerate(rows, 1)}
-
-
-PILOT = ("B01", "B02", "B07", "D01", "B03", "B04", "B08", "D02")
-EXTRA_GATES = {
-    f"{prefix}{i:02}": (name, seed, 40)
-    for prefix, name in (("T", "half_tanh"), ("R", "rectified"))
-    for i, seed in enumerate(SEEDS[:2], 1)
-}
-DETACHED = {"D01": ("detached", 42, 200), "D02": ("detached", 137, 200)}
+    return {
+        tag: (arm["variant"], seed, 200)
+        for arm in ARMS.values()
+        for tag, seed in zip(arm["tags"], RECIPE["seeds"], strict=True)
+    }
 
 
 def matched_model(name, seed, cfg, dry):
@@ -94,20 +86,25 @@ def train(
     branch=None,
     inspect_start=None,
     arm=None,
+    checkpoint=None,
+    expected_step=None,
+    inputs=None,
+    control=None,
+    initial_rule=None,
 ):
-    name, seed, millions = arm or (plan() | DETACHED | EXTRA_GATES)[tag]
+    name, seed, millions = arm or plan()[tag]
     torch.manual_seed(seed)
     device = torch.device("cpu" if dry else "cuda")
     preset = "dryrun" if dry else "50m"
     cfg = dict(PRESETS[preset], vocab_size=vocab)
     model, overrides, init_sha = matched_model(name, seed, cfg, dry)
     folder = root / tag
-    folder.mkdir(exist_ok=resume)
+    folder.mkdir(exist_ok=resume and checkpoint is None)
     model.to(device).train()
     opt = MuonAdamW(model, muon_lr=0.015, adam_lr=0.002, momentum=0.95, weight_decay=0.01)
     bs, length, accum = (1, 32, 1) if dry else (8, 1024, 4)
     horizon = 5 if dry else 10**9 // BATCH_TOKENS
-    end = (5 if millions == 1000 else 2) if dry else millions * 10**6 // BATCH_TOKENS
+    end = 5 if dry else millions * 10**6 // BATCH_TOKENS
     milestones = (
         {1, 2, end} if dry else {int(m * 10**6 // BATCH_TOKENS) for m in (40, 200, millions)}
     )
@@ -130,15 +127,27 @@ def train(
         return x, y
 
     if resume:
-        ck = torch.load(restart, map_location="cpu", weights_only=True)
+        ck = torch.load(checkpoint or restart, map_location="cpu", weights_only=True)
         if (
             ck["tag"],
-            ck["shared_sha256"],
+            ck["seed"],
+            ck["variant"],
+            ck.get("initial_rule"),
             ck["data_sha256"],
             ck["extra_overrides"],
             ck["dry_run"],
-        ) != (tag, init_sha, data_sha, overrides, dry):
+        ) != (tag, seed, name, initial_rule, data_sha, overrides, dry):
             raise ValueError("Incompatible checkpoint or data")
+        if inputs is not None and ck.get("inputs", inputs) != inputs:
+            raise ValueError("Validation data differ from checkpoint")
+        if expected_step is not None and ck["step"] != expected_step:
+            raise ValueError("Snapshot step mismatch")
+        if ck["shared_sha256"] != init_sha:
+            # Loading replaces every weight. Preserve the provenance of the saved tensors.
+            warnings.warn(
+                "Fresh initialization differs. Continuing the saved initialization.", RuntimeWarning
+            )
+            init_sha = ck["shared_sha256"]
         previous, elapsed = ck["step"], ck["wall_s"]
         if previous >= end:
             raise ValueError("Requested prefix already reached")
@@ -155,12 +164,14 @@ def train(
         if not dry:
             torch.cuda.set_rng_state(ck["cuda_rng"])
         del ck
-    if branch:
-        if not resume or name not in ("signed", "detached"):
+    if branch or initial_rule:
+        if branch and initial_rule:
+            raise ValueError("Cannot switch a from-scratch intervention")
+        if (branch and not resume) or name not in ("signed", "detached"):
             raise ValueError("Gradient switches require a signed or detached source")
         from experiments.gradient_controls import switch
 
-        switch(model, branch)
+        switch(model, branch or initial_rule)
     if inspect_start:
         inspect_start(model, device, previous)
     if eval_steps is None:
@@ -196,6 +207,8 @@ def train(
         if (
             step % 100 == 0
             or step in milestones
+            or step - 1 in snapshots
+            or step == previous + 1
             or check_dev
             or (not dry and step - previous in (1, 25, 50))
         ):
@@ -212,6 +225,8 @@ def train(
                 grad_norm=norm.item(),
                 clip_fraction=clipped.item() / window,
                 data_sha256=data_sha,
+                inputs=inputs,
+                initial_rule=initial_rule,
                 wall_s=elapsed + time.monotonic() - start,
                 dry_run=dry,
                 peak_bytes=0 if dry else torch.cuda.max_memory_allocated(),
@@ -230,12 +245,17 @@ def train(
                 )
                 (folder / f"dev{step}.json").write_text(json.dumps(dev, allow_nan=False))
                 record["dev"] = dev["means"]
+            if control is not None and step in (previous + 1, end):
+                compare_control(record, control[step], first=(step == previous + 1))
             print(json.dumps(record), flush=True)
             with (folder / "progress.jsonl").open("a") as out:
                 print(json.dumps(record), file=out)
         if step in milestones:
             signature = root / f"shared_{seed}_{step}.json"
-            expected = {key: record[key] for key in ("batch_sha256", "shared_sha256", "lr_scale")}
+            expected = {
+                key: record[key]
+                for key in ("batch_sha256", "shared_sha256", "lr_scale", "data_sha256", "inputs")
+            }
             if signature.exists():
                 if json.loads(signature.read_text()) != expected:
                     raise RuntimeError(f"Matched prefix mismatch for {tag} at step {step}")
@@ -251,8 +271,7 @@ def train(
             if branch:
                 # A switch is an isolated diagnostic. Never resume from it as a main arm.
                 continue
-            if step == stop or step in snapshots:
-                destination = folder / f"snapshot{step}.pt" if step in snapshots else restart
+            if step == end or step in snapshots:
                 payload.update(
                     adam=opt.adam.state_dict(),
                     muon=opt.bufs,
@@ -260,7 +279,29 @@ def train(
                     cpu_rng=torch.get_rng_state(),
                     cuda_rng=None if dry else torch.cuda.get_rng_state(),
                 )
-                torch.save(payload, destination.with_suffix(".tmp"))
-                destination.with_suffix(".tmp").replace(destination)
+                destinations = [restart] if step == end else []
+                if step in snapshots:
+                    destinations.append(folder / f"snapshot{step}.pt")
+                for destination in destinations:
+                    torch.save(payload, destination.with_suffix(".tmp"))
+                    destination.with_suffix(".tmp").replace(destination)
             else:
                 torch.save(payload, folder / f"step{step}.pt")
+
+
+def compare_control(record, control, *, first):
+    """Match a branch to its uninterrupted parent, including the first forward pass."""
+    for key in (
+        "step",
+        "tag",
+        "seed",
+        "batch_sha256",
+        "shared_sha256",
+        "lr_scale",
+        "data_sha256",
+        "inputs",
+    ):
+        if record.get(key) != control.get(key):
+            raise ValueError(f"Unmatched control {key} at step {record['step']}")
+    if first and not math.isclose(record["loss"], control["loss"], rel_tol=0, abs_tol=2e-4):
+        raise ValueError("First forward loss changed at the switch")

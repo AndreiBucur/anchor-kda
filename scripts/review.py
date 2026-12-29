@@ -81,13 +81,26 @@ def main():
         "--checkpoints", type=Path, help="External root containing rung2_gpu/stage*_ckpts"
     )
     args = parser.parse_args()
-    env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
+    env = dict(
+        os.environ,
+        PYTHONPATH=os.pathsep.join(filter(None, (str(ROOT), os.getenv("PYTHONPATH")))),
+        PYTHONDONTWRITEBYTECODE="1",
+    )
     env.pop("PYTHONOPTIMIZE", None)
     if args.action == "export":
         if not args.destination:
             parser.error("Specify --destination")
         args.destination.mkdir(parents=True)
         stage(args.destination)
+        # The revision note links to the repository layout, not this temporary layout.
+        note = args.destination / "output/revision-b028f95/README.md"
+        public = "https://github.com/AndreiBucur/anchor-kda/blob/main/"
+        note.write_text(
+            note.read_text()
+            .replace("../../results/", "../../paper/")
+            .replace("../../../tests/", public + "tests/")
+            .replace("../../README.md#audit-history", public + "paper/README.md#audit-history")
+        )
         for folder in ("anchor_kda", "experiments", "benchmarks"):
             shutil.copytree(
                 ROOT / folder,

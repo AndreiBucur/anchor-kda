@@ -112,3 +112,17 @@ def test_mechanism_windows_bind_exact_mask_to_holdout(tmp_path, monkeypatch):
     (tmp_path / "eng.npz").write_bytes(b"changed")
     with pytest.raises(ValueError, match="differs"):
         mech.load_clean_hold200_windows(tmp_path, 1)
+
+
+def test_swla_respects_fixed_and_rejects_novelty():
+    cfg = _tiny_cfg()
+    cfg.extra.update(use_logn_mla=False)
+    m = AnchorKDA(cfg).eval()
+    for b in m.blocks:
+        if hasattr(b, "fixed_logn"):
+            b.fixed_logn = True
+    x = torch.arange(64)[None,:]
+    torch.testing.assert_close(forward_swla_mla(m,x), m(x)[0])
+    cfg.extra.update(use_novelty=True)
+    with pytest.raises(ValueError,match="novelty"):
+        forward_swla_mla(AnchorKDA(cfg),x)

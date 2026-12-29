@@ -19,7 +19,8 @@ def models(stage):
 
 def loss(model, domain, length):
     item = model["gold_eval"][domain][str(length)]
-    assert item["status"] == "ok" and item["eval_tokens"] >= 262144
+    if not (item["status"] == "ok" and item["eval_tokens"] >= 262144):
+        raise ValueError('Check failed: item["status"] == "ok" and item["eval_tokens"] >= 262144')
     return item["val_bpb"]
 
 
@@ -37,10 +38,14 @@ def evidence():
     ]
     rows = []
     for label, b, a in pairs:
-        assert b["arch"] == "kda" and a["arch"] == "nexus7_kda"
-        assert b["curve"][-1]["tokens"] == a["curve"][-1]["tokens"]
-        assert b.get("seed") == a.get("seed")
-        assert b.get("optimizer") == a.get("optimizer")
+        if not (b["arch"] == "kda" and a["arch"] == "nexus7_kda"):
+            raise ValueError('Check failed: b["arch"] == "kda" and a["arch"] == "nexus7_kda"')
+        if not (b["curve"][-1]["tokens"] == a["curve"][-1]["tokens"]):
+            raise ValueError('Check failed: b["curve"][-1]["tokens"] == a["curve"][-1]["tokens"]')
+        if not (b.get("seed") == a.get("seed")):
+            raise ValueError('Check failed: b.get("seed") == a.get("seed")')
+        if not (b.get("optimizer") == a.get("optimizer")):
+            raise ValueError('Check failed: b.get("optimizer") == a.get("optimizer")')
         deltas = {
             f"{d}_{h}": loss(b, d, h) - loss(a, d, h)
             for d, hs in HORIZONS.items()
@@ -71,7 +76,8 @@ def evidence():
         # Fixed, observed checkpoints, no interpolation or extrapolation.
         (first,) = [r for r in a["curve"] if r["tokens"] == 899776512]
         last = b["curve"][-1]
-        assert last["tokens"] == 999981056 and last["gpu_usd"] == b["train_gpu_usd"]
+        if not (last["tokens"] == 999981056 and last["gpu_usd"] == b["train_gpu_usd"]):
+            raise ValueError('Check failed: last["tokens"] == 999981056 and last["gpu_usd"] == b["train_gpu_usd"]')
         checks[str(a["seed"])] = {
             "baseline": last,
             "anchor": first,
@@ -100,7 +106,8 @@ def evidence():
     lambada = {}
     for k, p in targets["pairs"].items():
         hits = [p[m]["item_hits"] for m in ("kimi", "anchor")]
-        assert all(len(h) == targets["n_items"] == 5153 for h in hits)
+        if not (all(len(h) == targets["n_items"] == 5153 for h in hits)):
+            raise ValueError('Check failed: all(len(h) == targets["n_items"] == 5153 for h in hits)')
         lambada[k] = [sum(h) for h in hits]
     return {
         "pairs": rows,

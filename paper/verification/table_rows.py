@@ -27,7 +27,7 @@ def _losses(gold, paired=None, *, scaling=False, reference=None, no_pair=False):
         val = gold[domain + "_bpb"][length]["val_bpb"]
         if reference:
             delta = val - reference[domain + "_bpb"][length]["val_bpb"]
-            suffix = f" ({delta:+.4f})"
+            suffix = rf" (\Delta={delta:+.4f})"
         elif paired and paired[domain]:
             # Stage summaries round test statistics to hundredths before publication.
             z = Decimal(str(paired[domain][length]["z_score"]))
@@ -210,7 +210,7 @@ def zeroshot(bench, tier, rope):
         for key, n, metric in CHOICES:
             if metric == "acc_norm" and key + "_acc" in data["paired_anchor_minus_kimi"]:
                 _choice_diff(data, key, n, "acc")
-        yield ["", r"\Delta_A-K (p)", f"{(ratio-1)*100:+.2f}% ({wt['mean_diff']:+.4f})",
+        yield ["", r"\Delta_A-K (p)", f"{(ratio-1)*100:+.2f}% ({wt['mean_diff']:+.4f} bpb)",
                _lambada_diff(pair, lam), *(_choice_diff(data, *spec) for spec in CHOICES)]
 
 

@@ -23,7 +23,7 @@ The matched experiment uses three seeds. The bootstrap in Section 3 describes un
 
 ## Reproduce the summaries
 
-Run from the root with Python 3.11+ and a C compiler for scanner tests.
+Run from the root with Python 3.11.4+ and a C compiler for scanner tests.
 
 ```bash
 python3 -m pip install -e ".[dev]"
@@ -62,3 +62,12 @@ python3 -m paper.overlap_audit --verify
 ```
 
 The compact reviewer ZIP contains the inputs for the numerical checks listed in its own guide. The full repository also includes the implementation, tests and original audit. Training data, model weights, optimizer states and some individual task records are external.
+
+## Additional evidence
+
+- The [primary contrast](verification/feedback.py) reconstructs Signed minus Detached from 256 windows in each domain, preserving the pairing across seeds. It draws 32 blocks of eight windows per domain with replacement, using NumPy seed 20261217 and 10,000 replicates. This interval describes sensitivity to the validation sample. It cannot establish performance across future training seeds.
+- The [switch logs](results/switch_logs.json) contain interval clipping fractions, training signatures, logged losses and endpoint scores for the 16 interventions and their eight control segments. [Extraction code](../scripts/extract_switches.py) records original log digests. The verifier checks the first forward loss where both logs contain it (step 1,221), endpoint signatures, zero clipping and paired effects. The main run did not log step 5,951.
+- The [gradient probe](results/gradient_update_probe.json) used eight 128-token windows on each of four 40M checkpoints. These exploratory ratios describe a different window length from the interventions. [Gradient preflight](results/preflight_gradient.json) · [Gate checks](results/preflight_gates.json) · [Geometry](results/geometry_check.json) · [Prefix checks](results/preflight_prefix.json) · [Swap checks](results/preflight_swap.json)
+- [Earlier single-document results](results/clean_single_doc_68m_164m.json) support Table 11. The [early MPS timings](results/decode_bench.json) are historical diagnostics. See the [L4 report](../benchmarks/BENCHMARK_L4.md) for the current throughput protocol.
+
+The verification modules use the exported layout. For external historical trees, use `--ckpt-root` with `paper.swla_niah`, `paper.zeroshot_eval` or `paper.v0_mechanism_200m`. The representation audit also accepts `--hold-dir`. The overlap rebuild accepts `--archive-root` containing the old validation cache and run directories. The transfer probe accepts `--data-root` containing `data/train.bin` and `hold200/`. For a new training run, use the [independent evaluation workflow](../experiments/README.md#score-new-checkpoints).

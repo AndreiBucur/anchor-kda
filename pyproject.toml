@@ -9,7 +9,7 @@ description = "How Direct Gradients Affect Value Reuse in AnchorKDA"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Andrei Bucur", email = "andrei.bucur.research@gmail.com" }]
-requires-python = ">=3.11"
+requires-python = ">=3.11.4"
 keywords = [
     "linear-attention",
     "hybrid-transformers",
@@ -41,14 +41,12 @@ dev = [
     "tiktoken>=0.7",
     "pytest>=8.0",
     "matplotlib>=3.8",
-    "einops>=0.7",
 ]
 paper = [
     "scipy>=1.11",
     "tiktoken>=0.7",
     "matplotlib>=3.8",
     "datasets>=2.18",
-    "einops>=0.7",
 ]
 
 [tool.setuptools]

@@ -92,12 +92,18 @@ def rebuild(archive_dir: Path = DEFAULT_ROPE_ARCHIVE) -> dict[str, Any]:
 def verify(path: Path = OUT_PATH) -> dict[str, Any]:
     d = json.loads(path.read_text(encoding="utf-8"))
     optb = json.loads((PAPER / "option_b_results.json").read_text(encoding="utf-8"))
-    assert d["meta"]["data_sha256"] == optb["meta"]["seed_signatures_step6103"]["42"]["data_sha256"]
-    assert d["meta"]["params"] == 67_549_184
-    assert d["meta"]["tokens_trained"] == 999_981_056
-    assert d["gold_eval_native_rope"]["code_bpb"]["1024"]["val_bpb"] == d["gold_eval_yarn"]["code_bpb"]["1024"]["val_bpb"]
-    assert d["gold_eval_yarn"]["code_bpb"]["16384"]["val_bpb"] < d["gold_eval_native_rope"]["code_bpb"]["16384"]["val_bpb"]
-    assert d["zeroshot"]["lambada_full"]["n_items"] == 5153
+    if not (d["meta"]["data_sha256"] == optb["meta"]["seed_signatures_step6103"]["42"]["data_sha256"]):
+        raise ValueError('Check failed: d["meta"]["data_sha256"] == optb["meta"]["seed_signatures_step6103"]["42"]["data_sha256"]')
+    if not (d["meta"]["params"] == 67_549_184):
+        raise ValueError('Check failed: d["meta"]["params"] == 67_549_184')
+    if not (d["meta"]["tokens_trained"] == 999_981_056):
+        raise ValueError('Check failed: d["meta"]["tokens_trained"] == 999_981_056')
+    if not (d["gold_eval_native_rope"]["code_bpb"]["1024"]["val_bpb"] == d["gold_eval_yarn"]["code_bpb"]["1024"]["val_bpb"]):
+        raise ValueError('Check failed: d["gold_eval_native_rope"]["code_bpb"]["1024"]["val_bpb"] == d["gold_eval_yarn"]["code_bpb"]["1024"]["val_bpb"]')
+    if not (d["gold_eval_yarn"]["code_bpb"]["16384"]["val_bpb"] < d["gold_eval_native_rope"]["code_bpb"]["16384"]["val_bpb"]):
+        raise ValueError('Check failed: d["gold_eval_yarn"]["code_bpb"]["16384"]["val_bpb"] < d["gold_eval_native_rope"]["code_bpb"]["16384"]["val_bpb"]')
+    if not (d["zeroshot"]["lambada_full"]["n_items"] == 5153):
+        raise ValueError('Check failed: d["zeroshot"]["lambada_full"]["n_items"] == 5153')
     print(f"[PASS] Verified {path}")
     return d
 

@@ -73,7 +73,7 @@ ARM_SPECS: dict[str, list[tuple[str, str, str, str]]] = {
 
 
 def effective_rank(x: torch.Tensor) -> float:
-    """Mean Roy-Vetterli effective rank exp(H(sigma^2 / sum sigma^2)) across heads.
+    """Mean Roy-Vetterli effective rank of centered covariance matrices, exp(H(sigma^2 / sum sigma^2)) across heads.
 
     x: [H, L, d_v] float tensor.
     """
@@ -275,7 +275,8 @@ def _load_200m_checkpoint(run_dir: str, tag: str, fname: str, expected_sha: str 
     if str(path).endswith(".zst"):
         with io.BytesIO() as buf:
             with subprocess.Popen(["zstd", "-qdc", str(path)], stdout=subprocess.PIPE) as proc:
-                assert proc.stdout is not None
+                if not (proc.stdout is not None):
+                    raise ValueError('Check failed: proc.stdout is not None')
                 while chunk := proc.stdout.read(4 << 20):
                     h.update(chunk)
                     buf.write(chunk)
@@ -336,6 +337,8 @@ def run_all(
     n_windows_per_domain: int = 16,
     seeds: tuple[str, ...] = ("42", "137", "2026"),
     convex_dir: Path | None = None,
+    ckpt_root: Path = REPO,
+    hold_dir: Path | None = None,
     out_path: Path = EXACT_PATH,
 ) -> dict[str, Any]:
     if out_path.resolve() == OUT_PATH.resolve():
@@ -343,7 +346,7 @@ def run_all(
     cont = json.loads((PAPER / "continuation_results.json").read_text(encoding="utf-8"))
     optb = json.loads((PAPER / "option_b_results.json").read_text(encoding="utf-8"))
     windows, clean_code_idx, clean_eng_idx = load_clean_hold200_windows(
-        n_windows_per_domain=n_windows_per_domain
+        n_windows_per_domain=n_windows_per_domain, hold_dir=hold_dir or ckpt_root / "rung2_gpu/runs/hold200"
     )
 
     device = torch.device(device_name)
@@ -366,11 +369,11 @@ def run_all(
             if sd not in seed_set:
                 continue
             if arm == "convex":
-                expected_sha = None
+                expected_sha = json.loads((PAPER / "convex_200m.json").read_text())["seeds"][sd]["weights_sha256"]
                 base_root = convex_dir
             else:
                 expected_sha = cont["checkpoint_sha256"][tag] if run_dir == "continuation200" else optb["meta"]["weight_sha256"][tag]
-                base_root = None
+                base_root = ckpt_root / "rung2_gpu/runs" / run_dir / "results"
             print(f"[v0_mech] {arm:10s} seed={sd} ({tag}) ...", flush=True)
             model, actual_sha = _load_200m_checkpoint(run_dir, tag, fname, expected_sha, device, base_root=base_root)
             summary, bank = analyze_model_on_windows(
@@ -423,13 +426,16 @@ def run_all(
 def verify(report_path: Path = OUT_PATH) -> dict[str, Any]:
     report = json.loads(report_path.read_text(encoding="utf-8"))
     optb = json.loads((PAPER / "option_b_results.json").read_text(encoding="utf-8"))
-    assert report["meta"]["hold200_sha256"] == optb["meta"]["holdout_sha256"]
+    if not (report["meta"]["hold200_sha256"] == optb["meta"]["holdout_sha256"]):
+        raise ValueError('Check failed: report["meta"]["hold200_sha256"] == optb["meta"]["holdout_sha256"]')
     for arm, data in report["arms"].items():
         for sd in ("42", "137", "2026"):
-            assert sd in data["seeds"], f"Missing seed {sd} in {arm}"
+            if not (sd in data["seeds"]):
+                raise ValueError(f"Missing seed {sd} in {arm}")
         for k in ("v0_rms", "v0_eff_rank", "v0_token_cos", "v0_cos_vs_baseline"):
             re_m = float(np.mean([data["seeds"][s][k] for s in ("42", "137", "2026")]))
-            assert abs(re_m - data["mean_3seed"][k]) < 2e-4, f"Mismatch {arm}.{k}"
+            if not (abs(re_m - data["mean_3seed"][k]) < 2e-4):
+                raise ValueError(f"Mismatch {arm}.{k}")
     print(f"[PASS] Verified {report_path}")
     return report
 
@@ -439,6 +445,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--device", default="cpu", choices=("cpu", "cuda", "mps"))
     parser.add_argument("--n-windows", type=int, default=16, help="Clean hold200 windows per domain.")
     parser.add_argument("--seeds", nargs="+", default=["42", "137", "2026"])
+    parser.add_argument("--ckpt-root",type=Path,default=REPO)
+    parser.add_argument("--hold-dir",type=Path)
     parser.add_argument("--convex-dir", type=Path, default=None)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--verify", action="store_true", help="Verify committed JSON without loading checkpoints.")
@@ -450,7 +458,7 @@ def main(argv: list[str] | None = None) -> None:
             device_name=args.device,
             n_windows_per_domain=args.n_windows,
             seeds=tuple(args.seeds),
-            convex_dir=args.convex_dir,
+            convex_dir=args.convex_dir, ckpt_root=args.ckpt_root, hold_dir=args.hold_dir,
             out_path=args.out or EXACT_PATH,
         )
 

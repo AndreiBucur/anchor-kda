@@ -15,6 +15,8 @@ def main():
     token = torch.tensor([42])
     logits, _ = decoder.step(token, cache)
     expected = model(torch.cat((tokens, token[:, None]), dim=1))[0][:, -1]
+    continued, _, _ = model(token[:, None], state=state)
+    torch.testing.assert_close(continued[:, 0], expected, atol=1e-4, rtol=1e-4)
     torch.testing.assert_close(logits, expected, atol=1e-4, rtol=1e-4)
     print(f"Cached and full logits agree. Shape {tuple(logits.shape)}")
 

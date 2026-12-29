@@ -13,9 +13,11 @@ def run(reference, output):
     torch.set_num_threads(3)
     study = json.loads(reference.read_text())
     reference_rows = study.pop("runs")
-    assert study["optimizer"] == "MuonAdamW" and study["torch"] == str(torch.__version__)
+    if not (study["optimizer"] == "MuonAdamW" and study["torch"] == str(torch.__version__)):
+        raise ValueError('Check failed: study["optimizer"] == "MuonAdamW" and study["torch"] == str(torch.__version__)')
     pool, dev = data()
-    assert study["data"] == {"train": digest(pool), **{d: digest(t.numpy()) for d, t in dev.items()}}
+    if not (study["data"] == {"train": digest(pool), **{d: digest(t.numpy()) for d, t in dev.items()}}):
+        raise ValueError('Check failed: study["data"] == {"train": digest(pool), **{d: digest(t.numpy()) for d, t in dev.items()}}')
     rows = study["runs"] = {}
     for seed in SEEDS:
         inputs = batches(pool, seed)
@@ -25,7 +27,8 @@ def run(reference, output):
             row, _ = train(family, "backward", seed, inputs, dev, muon=True)
             row["batch_hash"] = digest(inputs.numpy())
             for key in ("init", "batch_hash", "initial_loss", "params"):
-                assert ref[key] == row[key], (tag, key)
+                if not (ref[key] == row[key]):
+                    raise ValueError((tag, key))
             rows[tag] = {"backward": row}
             print(tag, "backward", round(row["final"], 6), round(row["seconds"], 2), flush=True)
             tmp = output.with_suffix(".tmp")

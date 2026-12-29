@@ -59,17 +59,21 @@ def rebuild(archive_dir: Path = DEFAULT_PHASE2_ARCHIVE) -> dict[str, Any]:
     for sd, ctag, base_rel, sig_rel, ht_rel in SEED_MAP:
         comp = json.loads((archive_dir / f"{ctag}/complete.json").read_text(encoding="utf-8"))
         ref_sig = optb["meta"]["seed_signatures_step6103"][sd]
-        assert comp["sig_check"] == {
+        if not (comp["sig_check"] == {
             "step": 6103,
             "seed": int(sd),
             "shared_sha256_match": True,
             "batch_sha256_match": True,
             "lr_scale_match": True,
             "data_sha256_match": True,
-        }, f"Signature mismatch on {ctag}: {comp['sig_check']}"
-        assert comp["shared_sha256"] == ref_sig["shared_sha256"]
-        assert comp["batch_sha256"] == ref_sig["batch_sha256"]
-        assert comp["data_sha256"] == ref_sig["data_sha256"]
+        }):
+            raise ValueError(f"Signature mismatch on {ctag}: {comp['sig_check']}")
+        if not (comp["shared_sha256"] == ref_sig["shared_sha256"]):
+            raise ValueError('Check failed: comp["shared_sha256"] == ref_sig["shared_sha256"]')
+        if not (comp["batch_sha256"] == ref_sig["batch_sha256"]):
+            raise ValueError('Check failed: comp["batch_sha256"] == ref_sig["batch_sha256"]')
+        if not (comp["data_sha256"] == ref_sig["data_sha256"]):
+            raise ValueError('Check failed: comp["data_sha256"] == ref_sig["data_sha256"]')
 
         c_dev = json.loads((archive_dir / f"{ctag}/dev6103.json").read_text(encoding="utf-8"))
         b_dev = json.loads((REPO / f"rung2_gpu/runs/{base_rel}/dev6103.json").read_text(encoding="utf-8"))
@@ -185,16 +189,23 @@ def verify(path: Path = OUT_PATH) -> dict[str, Any]:
     optb = json.loads((PAPER / "option_b_results.json").read_text(encoding="utf-8"))
     for sd in ("42", "137", "2026"):
         row = d["seeds"][sd]
-        assert row["signature_ref"] == optb["meta"]["seed_signatures_step6103"][sd]
+        if not (row["signature_ref"] == optb["meta"]["seed_signatures_step6103"][sd]):
+            raise ValueError('Check failed: row["signature_ref"] == optb["meta"]["seed_signatures_step6103"][sd]')
         h = row["hold200"]
-        assert abs(h["full_mean"] - 0.5 * (h["full_code"] + h["full_eng"])) < 2e-6
-        assert abs(h["clean_mean"] - 0.5 * (h["clean_code"] + h["clean_eng"])) < 2e-6
+        if not (abs(h["full_mean"] - 0.5 * (h["full_code"] + h["full_eng"])) < 2e-6):
+            raise ValueError('Check failed: abs(h["full_mean"] - 0.5 * (h["full_code"] + h["full_eng"])) < 2e-6')
+        if not (abs(h["clean_mean"] - 0.5 * (h["clean_code"] + h["clean_eng"])) < 2e-6):
+            raise ValueError('Check failed: abs(h["clean_mean"] - 0.5 * (h["clean_code"] + h["clean_eng"])) < 2e-6')
         # Signed tanh beats RWKV-7 convex on all 3 seeds (both full & target-clean, 95% CIs < 0)
-        assert row["contrasts"]["full"]["signed_minus_convex"]["ci95_hi"] < 0.0
-        assert row["contrasts"]["target_clean"]["signed_minus_convex"]["ci95_hi"] < 0.0
-        assert row["v0_mechanism"]["deeper_mean"]["gate_rawcos_corr"] > 0.0
+        if not (row["contrasts"]["full"]["signed_minus_convex"]["ci95_hi"] < 0.0):
+            raise ValueError('Check failed: row["contrasts"]["full"]["signed_minus_convex"]["ci95_hi"] < 0.0')
+        if not (row["contrasts"]["target_clean"]["signed_minus_convex"]["ci95_hi"] < 0.0):
+            raise ValueError('Check failed: row["contrasts"]["target_clean"]["signed_minus_convex"]["ci95_hi"] < 0.0')
+        if not (row["v0_mechanism"]["deeper_mean"]["gate_rawcos_corr"] > 0.0):
+            raise ValueError('Check failed: row["v0_mechanism"]["deeper_mean"]["gate_rawcos_corr"] > 0.0')
     m = d["three_seed_mean"]
-    assert abs(m["full_mean"] - np.mean([d["seeds"][sd]["hold200"]["full_mean"] for sd in ("42", "137", "2026")])) < 2e-6
+    if not (abs(m["full_mean"] - np.mean([d["seeds"][sd]["hold200"]["full_mean"] for sd in ("42", "137", "2026")])) < 2e-6):
+        raise ValueError('Check failed: abs(m["full_mean"] - np.mean([d["seeds"][sd]["hold200"]["full_mean"] for sd in ("42", "137", "2026")])) < 2e-6')
     print(f"[PASS] Verified {path}")
     return d
 
