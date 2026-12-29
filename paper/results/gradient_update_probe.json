@@ -1,0 +1,414 @@
+{
+  "B02": {
+    "checkpoint": "f09abd30a4e593dbd36c13b37038ac4b2edbf1bcf12eb37b30d7cbf2372a1602",
+    "medians": {
+      "loss": 3.186666965484619,
+      "total_over_ordinary": 1.6577043882188336,
+      "gradient_on": 1.1444501280784607,
+      "gradient_direction": 0.8050069808959961,
+      "gradient_strength": 0.5509369969367981,
+      "muon_on": 0.4369286596775055,
+      "muon_direction": 0.3518458157777786,
+      "muon_strength": 0.24565360695123672
+    },
+    "spans": [
+      {
+        "offset": 60418685,
+        "loss": 4.065155029296875,
+        "total_over_ordinary": 1.7462299672580759,
+        "gradient_on": 1.384344458580017,
+        "gradient_direction": 0.8149505257606506,
+        "gradient_strength": 0.6070181727409363,
+        "muon_on": 0.5074320435523987,
+        "muon_direction": 0.39667361974716187,
+        "muon_strength": 0.26672229170799255
+      },
+      {
+        "offset": 798812188,
+        "loss": 3.8572311401367188,
+        "total_over_ordinary": 1.680421749040974,
+        "gradient_on": 1.1093571186065674,
+        "gradient_direction": 0.7049241662025452,
+        "gradient_strength": 0.5762068033218384,
+        "muon_on": 0.43507152795791626,
+        "muon_direction": 0.3425372242927551,
+        "muon_strength": 0.25440138578414917
+      },
+      {
+        "offset": 313125604,
+        "loss": 1.5076982975006104,
+        "total_over_ordinary": 1.4395414706809,
+        "gradient_on": 1.4476673603057861,
+        "gradient_direction": 1.0078868865966797,
+        "gradient_strength": 0.37234261631965637,
+        "muon_on": 0.43346840143203735,
+        "muon_direction": 0.3531776964664459,
+        "muon_strength": 0.18133513629436493
+      },
+      {
+        "offset": 7292836,
+        "loss": 1.1736829280853271,
+        "total_over_ordinary": 1.135007676291906,
+        "gradient_on": 0.9481363296508789,
+        "gradient_direction": 0.8320664167404175,
+        "gradient_strength": 0.10613873600959778,
+        "muon_on": 0.332389235496521,
+        "muon_direction": 0.30000945925712585,
+        "muon_strength": 0.055439334362745285
+      },
+      {
+        "offset": 593736148,
+        "loss": 2.5161027908325195,
+        "total_over_ordinary": 1.6730357940346805,
+        "gradient_on": 1.286737322807312,
+        "gradient_direction": 0.7950634360313416,
+        "gradient_strength": 0.563427209854126,
+        "muon_on": 0.4387857913970947,
+        "muon_direction": 0.32354921102523804,
+        "muon_strength": 0.24631929397583008
+      },
+      {
+        "offset": 716976022,
+        "loss": 5.410882949829102,
+        "total_over_ordinary": 1.705970994594953,
+        "gradient_on": 1.179543137550354,
+        "gradient_direction": 0.730540931224823,
+        "gradient_strength": 0.6014593243598938,
+        "muon_on": 0.47504922747612,
+        "muon_direction": 0.380124568939209,
+        "muon_strength": 0.2637231647968292
+      },
+      {
+        "offset": 333022748,
+        "loss": 4.579846382141113,
+        "total_over_ordinary": 1.6423729824029867,
+        "gradient_on": 1.0034358501434326,
+        "gradient_direction": 0.6521154642105103,
+        "gradient_strength": 0.5384467840194702,
+        "muon_on": 0.44781461358070374,
+        "muon_direction": 0.3667457103729248,
+        "muon_strength": 0.24498791992664337
+      },
+      {
+        "offset": 423289106,
+        "loss": 0.6884311437606812,
+        "total_over_ordinary": 1.073751886858932,
+        "gradient_on": 0.8857854604721069,
+        "gradient_direction": 0.8211219906806946,
+        "gradient_strength": 0.04645674675703049,
+        "muon_on": 0.3652438521385193,
+        "muon_direction": 0.35051393508911133,
+        "muon_strength": 0.025187592953443527
+      }
+    ]
+  },
+  "B04": {
+    "checkpoint": "52b581d4baf23fc694763e7349099dec0dfeb943f1ff81f12b91e431090f5148",
+    "medians": {
+      "loss": 3.310255765914917,
+      "total_over_ordinary": 1.6417208813474666,
+      "gradient_on": 1.0622156262397766,
+      "gradient_direction": 0.6991819739341736,
+      "gradient_strength": 0.5379289388656616,
+      "muon_on": 0.43140915036201477,
+      "muon_direction": 0.35581174492836,
+      "muon_strength": 0.24394076317548752
+    },
+    "spans": [
+      {
+        "offset": 60418685,
+        "loss": 4.06461763381958,
+        "total_over_ordinary": 1.9163500851356472,
+        "gradient_on": 1.428408145904541,
+        "gradient_direction": 0.781193196773529,
+        "gradient_strength": 0.7473607659339905,
+        "muon_on": 0.5140789747238159,
+        "muon_direction": 0.3894394040107727,
+        "muon_strength": 0.30673322081565857
+      },
+      {
+        "offset": 798812188,
+        "loss": 4.098916530609131,
+        "total_over_ordinary": 1.6561247516594335,
+        "gradient_on": 1.0688396692276,
+        "gradient_direction": 0.6884811520576477,
+        "gradient_strength": 0.5506902933120728,
+        "muon_on": 0.4350554347038269,
+        "muon_direction": 0.3496346175670624,
+        "muon_strength": 0.24633537232875824
+      },
+      {
+        "offset": 313125604,
+        "loss": 1.5228372812271118,
+        "total_over_ordinary": 1.346183782276105,
+        "gradient_on": 1.4384071826934814,
+        "gradient_direction": 1.0643211603164673,
+        "gradient_strength": 0.29448202252388,
+        "muon_on": 0.42776286602020264,
+        "muon_direction": 0.3619888722896576,
+        "muon_strength": 0.15182586014270782
+      },
+      {
+        "offset": 7292836,
+        "loss": 0.9287591576576233,
+        "total_over_ordinary": 1.5103054296049958,
+        "gradient_on": 0.9437946081161499,
+        "gradient_direction": 0.6493740677833557,
+        "gradient_strength": 0.41942092776298523,
+        "muon_on": 0.32889285683631897,
+        "muon_direction": 0.23844687640666962,
+        "muon_strength": 0.19304020702838898
+      },
+      {
+        "offset": 593736148,
+        "loss": 2.555893898010254,
+        "total_over_ordinary": 1.743401615384839,
+        "gradient_on": 1.0555915832519531,
+        "gradient_direction": 0.650108277797699,
+        "gradient_strength": 0.6112704277038574,
+        "muon_on": 0.40097230672836304,
+        "muon_direction": 0.302816241979599,
+        "muon_strength": 0.2605995833873749
+      },
+      {
+        "offset": 716976022,
+        "loss": 5.489758014678955,
+        "total_over_ordinary": 1.7148601845706126,
+        "gradient_on": 1.1764870882034302,
+        "gradient_direction": 0.7098827958106995,
+        "gradient_strength": 0.5980163812637329,
+        "muon_on": 0.4772454500198364,
+        "muon_direction": 0.3788471817970276,
+        "muon_strength": 0.2642069458961487
+      },
+      {
+        "offset": 333022748,
+        "loss": 4.595260143280029,
+        "total_over_ordinary": 1.6273170110354997,
+        "gradient_on": 1.0067837238311768,
+        "gradient_direction": 0.6361252069473267,
+        "gradient_strength": 0.5251675844192505,
+        "muon_on": 0.45802637934684753,
+        "muon_direction": 0.37357059121131897,
+        "muon_strength": 0.2415461540222168
+      },
+      {
+        "offset": 423289106,
+        "loss": 0.4854919910430908,
+        "total_over_ordinary": 1.2618312535130627,
+        "gradient_on": 1.0428955554962158,
+        "gradient_direction": 0.8223769068717957,
+        "gradient_strength": 0.2080039381980896,
+        "muon_on": 0.3829869031906128,
+        "muon_direction": 0.3287864327430725,
+        "muon_strength": 0.11041180789470673
+      }
+    ]
+  },
+  "D01": {
+    "checkpoint": "b35294c23c05bf257db976c478289456270d5521b24a46d6cf4cd74cf6e4f7a6",
+    "medians": {
+      "loss": 3.2755260467529297,
+      "total_over_ordinary": 1.5178613066497744,
+      "gradient_on": 1.0328429341316223,
+      "gradient_direction": 0.6753946542739868,
+      "gradient_strength": 0.45381850004196167,
+      "muon_on": 0.4144483655691147,
+      "muon_direction": 0.35346508026123047,
+      "muon_strength": 0.21539150178432465
+    },
+    "spans": [
+      {
+        "offset": 60418685,
+        "loss": 4.160279273986816,
+        "total_over_ordinary": 1.5395135069566968,
+        "gradient_on": 1.0366296768188477,
+        "gradient_direction": 0.6770673394203186,
+        "gradient_strength": 0.47642022371292114,
+        "muon_on": 0.44649749994277954,
+        "muon_direction": 0.3685394823551178,
+        "muon_strength": 0.22070910036563873
+      },
+      {
+        "offset": 798812188,
+        "loss": 3.9504520893096924,
+        "total_over_ordinary": 1.6150700171282422,
+        "gradient_on": 1.0645809173583984,
+        "gradient_direction": 0.673721969127655,
+        "gradient_strength": 0.5459498167037964,
+        "muon_on": 0.4170970022678375,
+        "muon_direction": 0.33068573474884033,
+        "muon_strength": 0.24151340126991272
+      },
+      {
+        "offset": 313125604,
+        "loss": 1.601249098777771,
+        "total_over_ordinary": 1.2170372139786267,
+        "gradient_on": 1.4326130151748657,
+        "gradient_direction": 1.1585562229156494,
+        "gradient_strength": 0.19329506158828735,
+        "muon_on": 0.42746588587760925,
+        "muon_direction": 0.3762141764163971,
+        "muon_strength": 0.10091537982225418
+      },
+      {
+        "offset": 7292836,
+        "loss": 1.1184269189834595,
+        "total_over_ordinary": 1.175689319796645,
+        "gradient_on": 0.9114640951156616,
+        "gradient_direction": 0.7714024782180786,
+        "gradient_strength": 0.1432977318763733,
+        "muon_on": 0.3115405738353729,
+        "muon_direction": 0.2678513824939728,
+        "muon_strength": 0.07364191859960556
+      },
+      {
+        "offset": 593736148,
+        "loss": 2.600600004196167,
+        "total_over_ordinary": 1.7218578632242612,
+        "gradient_on": 1.1177978515625,
+        "gradient_direction": 0.6702725887298584,
+        "gradient_strength": 0.6558952927589417,
+        "muon_on": 0.41179972887039185,
+        "muon_direction": 0.30261972546577454,
+        "muon_strength": 0.2769240438938141
+      },
+      {
+        "offset": 716976022,
+        "loss": 5.503664016723633,
+        "total_over_ordinary": 1.5169421683852349,
+        "gradient_on": 0.8657654523849487,
+        "gradient_direction": 0.5891333818435669,
+        "gradient_strength": 0.4539598226547241,
+        "muon_on": 0.4194246530532837,
+        "muon_direction": 0.3605164885520935,
+        "muon_strength": 0.2159711718559265
+      },
+      {
+        "offset": 333022748,
+        "loss": 4.527463436126709,
+        "total_over_ordinary": 1.518780444914314,
+        "gradient_on": 0.8543584942817688,
+        "gradient_direction": 0.5877819657325745,
+        "gradient_strength": 0.4536771774291992,
+        "muon_on": 0.4050496220588684,
+        "muon_direction": 0.34641367197036743,
+        "muon_strength": 0.21481183171272278
+      },
+      {
+        "offset": 423289106,
+        "loss": 0.6874014735221863,
+        "total_over_ordinary": 1.0224626795936895,
+        "gradient_on": 1.029056191444397,
+        "gradient_direction": 1.0033247470855713,
+        "gradient_strength": 0.018728476017713547,
+        "muon_on": 0.3726699948310852,
+        "muon_direction": 0.366863876581192,
+        "muon_strength": 0.010427743196487427
+      }
+    ]
+  },
+  "D02": {
+    "checkpoint": "5bc0e99c43eba656e36a8d5881c50662355a7f0328be9f33bb939861ad7857a3",
+    "medians": {
+      "loss": 3.210717797279358,
+      "total_over_ordinary": 1.503601364714128,
+      "gradient_on": 0.986568421125412,
+      "gradient_direction": 0.6661098897457123,
+      "gradient_strength": 0.4530434012413025,
+      "muon_on": 0.4076608121395111,
+      "muon_direction": 0.3487308919429779,
+      "muon_strength": 0.21450239419937134
+    },
+    "spans": [
+      {
+        "offset": 60418685,
+        "loss": 4.139371871948242,
+        "total_over_ordinary": 1.5627117527131942,
+        "gradient_on": 1.0643222332000732,
+        "gradient_direction": 0.683879554271698,
+        "gradient_strength": 0.5159382820129395,
+        "muon_on": 0.45862120389938354,
+        "muon_direction": 0.3774891495704651,
+        "muon_strength": 0.2362753003835678
+      },
+      {
+        "offset": 798812188,
+        "loss": 3.998765468597412,
+        "total_over_ordinary": 1.6022278493382007,
+        "gradient_on": 0.9673864245414734,
+        "gradient_direction": 0.6263574361801147,
+        "gradient_strength": 0.5226967930793762,
+        "muon_on": 0.4007665514945984,
+        "muon_direction": 0.32282671332359314,
+        "muon_strength": 0.2349678874015808
+      },
+      {
+        "offset": 313125604,
+        "loss": 1.5170296430587769,
+        "total_over_ordinary": 1.147606355057744,
+        "gradient_on": 1.3900649547576904,
+        "gradient_direction": 1.1980808973312378,
+        "gradient_strength": 0.12328074872493744,
+        "muon_on": 0.41725578904151917,
+        "muon_direction": 0.38024845719337463,
+        "muon_strength": 0.06530261039733887
+      },
+      {
+        "offset": 7292836,
+        "loss": 0.9217271208763123,
+        "total_over_ordinary": 1.221283545661254,
+        "gradient_on": 0.9231982827186584,
+        "gradient_direction": 0.7474324703216553,
+        "gradient_strength": 0.18031056225299835,
+        "muon_on": 0.31450802087783813,
+        "muon_direction": 0.26164889335632324,
+        "muon_strength": 0.09036045521497726
+      },
+      {
+        "offset": 593736148,
+        "loss": 2.4226701259613037,
+        "total_over_ordinary": 1.7959182407674623,
+        "gradient_on": 1.0716460943222046,
+        "gradient_direction": 0.6483402252197266,
+        "gradient_strength": 0.6984519362449646,
+        "muon_on": 0.3986615836620331,
+        "muon_direction": 0.3021961450576782,
+        "muon_strength": 0.2873784303665161
+      },
+      {
+        "offset": 716976022,
+        "loss": 5.518303394317627,
+        "total_over_ordinary": 1.6446350424037324,
+        "gradient_on": 1.0057504177093506,
+        "gradient_direction": 0.636157214641571,
+        "gradient_strength": 0.5414984226226807,
+        "muon_on": 0.44192415475845337,
+        "muon_direction": 0.36506861448287964,
+        "muon_strength": 0.246068075299263
+      },
+      {
+        "offset": 333022748,
+        "loss": 4.638097763061523,
+        "total_over_ordinary": 1.4444909767150615,
+        "gradient_on": 0.7827656865119934,
+        "gradient_direction": 0.5564709305763245,
+        "gradient_strength": 0.3901485204696655,
+        "muon_on": 0.41455507278442383,
+        "muon_direction": 0.3636223077774048,
+        "muon_strength": 0.19403690099716187
+      },
+      {
+        "offset": 423289106,
+        "loss": 0.5195164084434509,
+        "total_over_ordinary": 1.0168501915419457,
+        "gradient_on": 0.8655694127082825,
+        "gradient_direction": 0.8490462899208069,
+        "gradient_strength": 0.013315294869244099,
+        "muon_on": 0.33819034695625305,
+        "muon_direction": 0.333839476108551,
+        "muon_strength": 0.007143707945942879
+      }
+    ]
+  }
+}

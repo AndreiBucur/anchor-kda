@@ -1,0 +1,18 @@
+2.11.0
+Maximum absolute normalized outputs for a finite input with max 309
+FP16 eager 27.609375 FP16 fast 27.609375 FP32 reference 27.602169036865234
+GDN constant keys, C=64, final state 0.9883971214294434 exact 0.9883970777825528
+GDN repeated input C 16 logit error 1.087784767150879e-06 argmax differences 0 layer 0 state error 2.384185791015625e-07
+GDN repeated input C 64 logit error 1.087784767150879e-06 argmax differences 0 layer 0 state error 2.980232238769531e-07
+32 prefill rows with all-zero logits 0 / 32
+32 eager decode steps with all-zero logits 0 / 8
+32 fused_0byte decode steps with all-zero logits 0 / 8
+32 fused_absorbed decode steps with all-zero logits 0 / 8
+1024 prefill rows with all-zero logits 0 / 1024
+1024 eager decode steps with all-zero logits 0 / 38
+1024 fused_0byte decode steps with all-zero logits 0 / 38
+1024 fused_absorbed decode steps with all-zero logits 0 / 38
+16384 prefill rows with all-zero logits 0 / 1024
+16384 eager decode steps with all-zero logits 0 / 38
+16384 fused_0byte decode steps with all-zero logits 0 / 38
+16384 fused_absorbed decode steps with all-zero logits 0 / 38

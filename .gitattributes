@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+# Protect recorded bytes on every platform.
+paper/results/** -text
+paper/audits/original/** -text
+paper/audits/original.sha256 -text
+paper/archive_probes/*.json -text
+paper/verification/tier_a_causal_suite.py -text

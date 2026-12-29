@@ -1,0 +1,29 @@
+# Table 1. Variant names select one intervention on the same backbone.
+seeds = [42, 137, 2026]
+stop = 6103
+evaluation_steps = [1220, 1373, 3662, 5950, 6103]
+snapshots = [1220, 5950]
+
+[baseline]
+variant = "base"
+tags = ["B01", "B03", "B05"]
+
+[signed]
+variant = "signed"
+tags = ["B02", "B04", "B06"]
+
+[detached]
+variant = "detached"
+tags = ["D01", "D02", "D03"]
+
+[static]
+variant = "static"
+tags = ["B07", "B08", "B09"]
+
+[convex]
+variant = "convex"
+tags = ["C01", "C02", "C03"]
+
+[nonnegative]
+variant = "half_tanh"
+tags = ["T01", "T02", "T03"]

@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "Please cite the AnchorKDA preprint when using this implementation or its evidence."
+title: How Direct Gradients Affect Value Reuse in AnchorKDA
+type: software
+authors:
+  - family-names: Bucur
+    given-names: Andrei
+    orcid: https://orcid.org/0009-0007-3257-1579
+repository-code: https://github.com/AndreiBucur/anchor-kda
+license: Apache-2.0
+preferred-citation:
+  type: generic
+  title: How Direct Gradients Affect Value Reuse in AnchorKDA
+  year: 2026
+  authors:
+    - family-names: Bucur
+      given-names: Andrei
+      orcid: https://orcid.org/0009-0007-3257-1579
+  url: https://github.com/AndreiBucur/anchor-kda
+  notes: Preprint

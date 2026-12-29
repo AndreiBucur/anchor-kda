@@ -1,0 +1,21 @@
+{
+  "pool_path": "/content/clean_single_doc_16k.npz",
+  "pool_sha256": "9d713fb17c0e7c02d6186e96dfeb3c7685bd0b74c4925628bab8aeaf8f67c1c8",
+  "seq_len": 16384,
+  "code": {
+    "n_candidates": 42,
+    "n_dropped_overlap": 23,
+    "n_selected": 19,
+    "eot_count": 0,
+    "overlap_count": 0
+  },
+  "eng": {
+    "n_candidates": 26,
+    "n_dropped_overlap": 1,
+    "n_selected": 20,
+    "eot_count": 0,
+    "overlap_count": 0
+  },
+  "train_sha256": "968125289c2a468b4993aabbd959c8ad3235c73076be5e6bcc7e4a3e7fc0fb1f",
+  "train_sha_match_option_b": true
+}

@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "anchor-kda"
+version = "0.1.0"
+description = "How Direct Gradients Affect Value Reuse in AnchorKDA"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Andrei Bucur", email = "andrei.bucur.research@gmail.com" }]
+requires-python = ">=3.11"
+keywords = [
+    "linear-attention",
+    "hybrid-transformers",
+    "value-residuals",
+    "kimi-delta-attention",
+    "multi-head-latent-attention",
+    "language-modeling",
+]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "torch>=2.2",
+    "numpy>=1.26",
+]
+
+[project.urls]
+Homepage = "https://github.com/AndreiBucur/anchor-kda"
+Repository = "https://github.com/AndreiBucur/anchor-kda"
+Paper = "https://github.com/AndreiBucur/anchor-kda/blob/main/paper/anchor_kda.pdf"
+
+[project.optional-dependencies]
+dev = [
+    "scipy>=1.11",
+    "tiktoken>=0.7",
+    "pytest>=8.0",
+    "matplotlib>=3.8",
+    "einops>=0.7",
+]
+paper = [
+    "scipy>=1.11",
+    "tiktoken>=0.7",
+    "matplotlib>=3.8",
+    "datasets>=2.18",
+    "einops>=0.7",
+]
+
+[tool.setuptools]
+include-package-data = false
+packages = ["anchor_kda"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
