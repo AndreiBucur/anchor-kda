@@ -103,7 +103,7 @@ For a batch of $B$ sequences of length $L$, let $v^{(0)}\in\mathbb{R}^{B\times H
     \qquad
     v^{(\ell)}_t = v^{(\ell)}_{\mathrm{raw},t} + g^{(\ell)}_t \odot v^{(0)}_t .
 \end{equation}
-The recipient's own value $v_{\mathrm{raw}}$ also follows convolution and SiLU. The gate maps the RMS-normalized residual $h_t^{(\ell)}$ to one scalar per head, broadcast over its 64 channels. Signed and Detached start with zero gate weights and biases, so their initial predictions match Baseline. The Convex control in Table~\ref{tab:cont200} starts at 0.05 and is an exception. The gates can learn immediately, but the direct gradient starts at zero. Gates add $8H(d+1)=32{,}832$ parameters and no persistent decode state.
+The recipient's own value $v_{\mathrm{raw}}$ also follows convolution and SiLU. The gate maps the RMS-normalized residual $h_t^{(\ell)}$ to one scalar per head, broadcast over its 64 channels. Signed and Detached start with zero gate weights and biases, so their initial predictions match Baseline. Both gates can learn immediately. Direct feedback starts at zero in Signed and remains blocked in Detached. The Convex control in Table~\ref{tab:cont200} starts with a gate of 0.05. Gates add $8H(d+1)=32{,}832$ parameters and no persistent decode state.
 
 \subsection{The backward pass}
 Let $\mathcal R=\{1,3,4,5,7,8,9,11\}$ index the eight recipients, counting from zero. For a single token and head, let $a_\ell=\partial\mathcal L/\partial v^{(\ell)}$ denote the gradient at the recipient's combined value and $g_\ell$ its gate. Let $u$ collect all contributions to the source gradient except those through the explicit copies. By the chain rule, the full gradient is
@@ -345,7 +345,7 @@ The matched study uses CUDA \texttt{bf16} with Flash Linear Attention \citep{yan
 We checked every contiguous 129-token sequence against a reference archive of 1,010,004,790 tokens (SHA-256 prefix \texttt{968125289c2a}) using full token equality. Earlier strided screens missed some matches. The scan excludes shorter and semantic matches from its scope and does not cover the separate 1.515B-token pool used at 164M. The archived stream is larger than the subset actually sampled.
 
 \smallskip\noindent\textbf{Matched optimizer.}
-Muon \citep{jordan2024muon} updates hidden matrices with both dimensions at least 16, including the joint query, key and value projection. It uses Nesterov momentum 0.95 and five quintic Newton--Schulz steps. For an $m\times n$ weight we scale the update by $\sqrt{\max(1,m/n)}$. AdamW with betas $(0.9,0.95)$ handles the tied embeddings, convolutions, gate projections (\texttt{gates\_proj}), normalization parameters and remaining small tensors. Peak rates are 0.015 for Muon and 0.002 for AdamW. Both use decoupled weight decay 0.01.
+Muon \citep{jordan2024muon} updates hidden matrices with both dimensions at least 16, including the joint query, key and value projection, the output gate and the SwiGLU gate. It uses Nesterov momentum 0.95 and five quintic Newton--Schulz steps. For an $m\times n$ weight we scale the update by $\sqrt{\max(1,m/n)}$. AdamW with betas $(0.9,0.95)$ handles the tied embeddings, convolutions, normalization parameters and remaining small tensors. It also updates the KDA decay, write-rate and value-reuse projections (\texttt{gates\_proj}). Peak rates are 0.015 for Muon and 0.002 for AdamW. Both use decoupled weight decay 0.01.
 
 \smallskip\noindent\textbf{Models.}
 We use tied GPT-2 embeddings, RMSNorm \citep{zhang2019rms}, SwiGLU \citep{shazeer2020glu} (hidden widths 688, 1,368 and 2,048), four-tap causal depthwise convolutions with SiLU, head normalization and sigmoid output gates. Groups of four layers place MLA third. Our local GDN hybrid uses scalar per-head decay, SiLU recurrent output gates and full-width gated attention \citep{yang2024gdn,qwen2025next}, rather than the decoupled channel-wise erase/write gates of Gated DeltaNet-2 \citep{gdn2_2026}. These dense local models differ from the production systems in scale, training data and attention details.
@@ -384,7 +384,7 @@ TF++ RoPE+YaRN \citep{peng2024yarn} & $0.6352$ & $0.5815$ & $0.6734$ (---) & $1.
 
 \begin{table}[!ht]
 \centering
-\caption{\textbf{Three-scale training study ($20\text{M} \to 68\text{M} \to 164\text{M}$) and plain-AdamW check.} Every run is listed individually. LAMB (500) reports word accuracy and (perplexity). Conditional chunk paired $t$-statistics compare against each group's Kimi-KDA baseline (\texttt{s42} for both 68M Muon seeds). HellaSwag reports $\text{acc}_{\text{norm}}$ (500 items, item SE $\approx 2.1\%$).}
+\caption{\textbf{Three-scale training study ($20\text{M} \to 68\text{M} \to 164\text{M}$) and plain-AdamW check.} C and E report code and English loss (bpb). LAMB (500) gives word accuracy with perplexity in parentheses. Conditional chunk paired $t$-statistics compare against each group's Kimi-KDA baseline (\texttt{s42} for both 68M Muon seeds). HellaSwag reports $\text{acc}_{\text{norm}}$ (500 items, item SE $\approx 2.1\%$).}
 \label{tab:scaling}
 \scriptsize
 \setlength{\tabcolsep}{3.0pt}
@@ -421,7 +421,7 @@ Alongside Eq.~\eqref{eq:v0}, the bundle sets $\beta=2\sigma(z)$ with bias $-1.2$
 
 \begin{table}[!ht]
 \centering
-\caption{\textbf{68M stepwise ablation and learning-rate check} ($40\text{M}$ tokens/run on NVIDIA A40, $262\text{K}$ held-out tokens/horizon). Conditional chunk paired $t$-statistics compare against \texttt{01\_kimi\_lr1x}. Variant \texttt{08} ran separately without paired statistics. The $S_3$ peak for \texttt{04} disappears in both \texttt{05} and \texttt{08}, so this probe cannot isolate the write rate.}
+\caption{\textbf{68M stepwise ablation and learning-rate check} ($40\text{M}$ tokens/run on NVIDIA A40, $262\text{K}$ held-out tokens/horizon). Code and English losses are in bpb. Conditional chunk paired $t$-statistics compare against \texttt{01\_kimi\_lr1x}. Variant \texttt{08} ran separately without paired statistics. The $S_3$ peak for \texttt{04} disappears in both \texttt{05} and \texttt{08}, so this probe cannot isolate the write rate.}
 \label{tab:ablation}
 \scriptsize
 \setlength{\tabcolsep}{4.0pt}
@@ -450,7 +450,7 @@ Following SSMax and work on inverse temperature \citep{nakanishi2025ssmax,invtem
 
 \begin{table}[!ht]
 \centering
-\caption{\textbf{Training factorial at 68M parameters and 200M tokens.} All four arms use $\beta\in(0,1)$. Full denotes the original 1K sample. Legacy reproduces the earlier stride-64 target mask (82 Python and two English exclusions). C and E denote the original 19 Python and 20 English documents under native or common fixed inference.}
+\caption{\textbf{Training factorial at 68M parameters and 200M tokens.} All losses are in bpb. All four arms use $\beta\in(0,1)$. Full denotes the original 1K sample. Legacy reproduces the earlier stride-64 target mask (82 Python and two English exclusions). C and E denote the original 19 Python and 20 English documents under native or common fixed inference.}
 \label{tab:factorial2x2}
 \scriptsize
 \setlength{\tabcolsep}{2.4pt}
@@ -697,7 +697,7 @@ Table~\ref{tab:swla_niah} records the two-shot needle-retrieval screen on the ea
 
 \begin{table}[!ht]
 \centering
-\caption{\textbf{Two-shot needle retrieval in the older runs.} Greedy exact accuracy and mean target NLL for 90 cases per length. Sliding windows use $W=1{,}024$ and stride 256.}
+\caption{\textbf{Two-shot needle retrieval in the older runs.} Greedy exact accuracy and mean target NLL (in nats) for 90 cases per length. Sliding windows use $W=1{,}024$ and stride 256.}
 \label{tab:swla_niah}
 \scriptsize
 \setlength{\tabcolsep}{3.4pt}
@@ -737,7 +737,7 @@ Table~\ref{tab:swla_niah} records the two-shot needle-retrieval screen on the ea
 We compare two ways to decode the same trained model. The optimization applies to both the baseline and the earlier AnchorKDA bundle. The L4 measurements isolate steady decoding after setup. The older RTX 4090 measurements include setup and an extra cache, so we withdraw the memory comparison for that experiment.
 
 \paragraph{Reusing projections.}
-The eager decoder expands all past latents through both key and value up-projections on each step. We implemented the QK-normalized MLA factorization of \citet{han2026qknormmla} for both local KDA models. For row latent $c_j$, key projection $u_{h,j}=c_jW_{uk,h}^\top$, inverse RMS $s_{h,j}=(\operatorname{mean}(u_{h,j}^2)+\varepsilon)^{-1/2}$ and shared key gain $\gamma$ ($\varepsilon=10^{-6}$), write $k_{h,j}=s_{h,j}(u_{h,j}\odot\gamma)$. Let $d_h=64$ be the head width and $p_{h,j}$ the softmax weight for position $j$ in head $h$. Then
+The eager decoder expands all past latents through both key and value up-projections on each step. We implemented the QK-normalized MLA factorization of \citet{han2026qknormmla} for both local KDA models. For row latent $c_j$, key projection $u_{h,j}=c_jW_{uk,h}^\top$, inverse RMS $s_{h,j}=(\operatorname{mean}(u_{h,j}^2)+\varepsilon)^{-1/2}$ and shared key gain $\gamma$ ($\varepsilon=10^{-6}$), write $k_{h,j}=s_{h,j}(u_{h,j}\odot\gamma)$. Let $T$ be the context length, $d_h=64$ the head width and $p_{h,j}$ the softmax weight for position $j$ in head $h$. Then
 \begin{equation}
     \label{eq:absorb}
         \frac{1}{\sqrt{d_h}}\langle q_h, k_{h,j} \rangle
