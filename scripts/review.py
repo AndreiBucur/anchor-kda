@@ -41,9 +41,12 @@ def stage(work):
         )
     }
     for path in (PAPER / "audits/original").iterdir():
-        if path.suffix in {".py", ".json", ".c", ".txt"}:
-            if hashlib.sha256(path.read_bytes()).hexdigest() != historical[path.name]:
-                raise ValueError(f"Original audit mismatch: {path.name}")
+        if not path.is_file() or path.name.startswith("."):
+            continue
+        if path.name not in historical:
+            raise ValueError(f"Unexpected file in audits/original: {path.name}")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != historical[path.name]:
+            raise ValueError(f"Original audit mismatch: {path.name}")
     ignore = shutil.ignore_patterns("__pycache__", ".DS_Store", ".pytest_cache")
     for origin, target in [
         ("verification", "paper"),
@@ -90,6 +93,8 @@ def main():
     if args.action == "export":
         if not args.destination:
             parser.error("Specify --destination")
+        if args.destination.exists():
+            parser.exit(1, f"Destination already exists: {args.destination}\n")
         args.destination.mkdir(parents=True)
         stage(args.destination)
         # The revision note links to the repository layout, not this temporary layout.
@@ -131,9 +136,14 @@ def main():
             shutil.copyfile(work / "paper/figures/trajectory.png", PAPER / "figures/trajectory.png")
         else:
             if args.checkpoints:
+                if not args.checkpoints.is_dir():
+                    parser.exit(1, f"Checkpoints root not found: {args.checkpoints}\n")
                 for stage_id in (3, 4, 5):
                     path = Path(f"rung2_gpu/stage{stage_id}_ckpts")
-                    (work / path).symlink_to((args.checkpoints / path).resolve(strict=True))
+                    src = args.checkpoints / path
+                    if not src.is_dir():
+                        parser.exit(1, f"Missing checkpoint directory: {src}\n")
+                    (work / path).symlink_to(src.resolve(strict=True))
             run("paper/verify_tables.py", *(["--require-checkpoints"] if args.checkpoints else []))
             for program in [
                 "lint_paper",
@@ -147,7 +157,12 @@ def main():
                 "level1_eval",
                 "paired_controls",
             ]:
-                flags = [] if program in ("lint_paper", "audit_tier_a") else ["--verify"]
+                if program == "lint_paper":
+                    flags = ["--check-pdf"]
+                elif program == "audit_tier_a":
+                    flags = []
+                else:
+                    flags = ["--verify"]
                 run("-m", "paper." + program, *flags)
             run("-c", "from paper.kda_evidence import evidence; evidence()")
             run("-c", "import paper.tier_a_causal_suite")

@@ -370,10 +370,26 @@ def main() -> None:
         parser.error("Every context length must be a multiple of the shortest prefill")
 
     if device.type == "cuda":
+        if not torch.cuda.is_available():
+            parser.exit(1, "Error: CUDA requested via --device cuda, but CUDA is not available\n")
         if device.index is not None:
             torch.cuda.set_device(device)
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
+
+    missing_ckpts = [
+        str(args.ckpt_root / pair[role])
+        for pair in CHECKPOINT_PAIRS
+        for role in ("kimi", "anchor")
+        if not (args.ckpt_root / pair[role]).is_file()
+    ]
+    if missing_ckpts:
+        parser.exit(
+            1,
+            f"Error: missing required checkpoint file(s) under {args.ckpt_root}: "
+            + ", ".join(missing_ckpts)
+            + "\n",
+        )
 
     torch.manual_seed(2026)
     prompt_cpu = torch.randint(0, 50304, (1, 32), dtype=torch.long)

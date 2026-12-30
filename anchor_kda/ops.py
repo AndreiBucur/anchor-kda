@@ -2,29 +2,34 @@
 
 from __future__ import annotations
 
+import inspect
+
 import torch
 import torch.nn.functional as F
 
 try:
     from fla.ops.gated_delta_rule import chunk_gated_delta_rule as _FLA_CHUNK_GDR  # type: ignore
+
+    try:
+        _FLA_GDR_PARAMS = set(inspect.signature(_FLA_CHUNK_GDR).parameters.keys())
+    except Exception:
+        _FLA_GDR_PARAMS = set()
 except Exception:
     _FLA_CHUNK_GDR = None
+    _FLA_GDR_PARAMS = set()
 
-_MASK_CACHE: dict[tuple, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
+_MASK_CACHE: dict[tuple, tuple[torch.Tensor, torch.Tensor]] = {}
 
 
-def _get_masks(
-    C: int, device: torch.device, dtype: torch.dtype
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    key = (C, device, dtype)
+def _get_masks(C: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    key = (C, device)
     cached = _MASK_CACHE.get(key)
     if cached is None:
         # These constants may be reused by autograd after an inference-only first call.
         with torch.inference_mode(False):
             tril = torch.tril(torch.ones(C, C, device=device, dtype=torch.bool))
             strict = torch.tril(torch.ones(C, C, device=device, dtype=torch.bool), diagonal=-1)
-            eye = torch.eye(C, device=device, dtype=dtype)
-        cached = (tril, strict, eye)
+        cached = (tril, strict)
         _MASK_CACHE[key] = cached
     return cached
 
@@ -36,6 +41,8 @@ def fast_causal_conv4(
     conv_b: torch.Tensor,  # [C]
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Exact 4-tap depthwise causal conv + SiLU; auto-selects fused conv1d on MPS/CUDA vs slice on CPU."""
+    if qkv_raw.size(1) == 0:
+        return qkv_raw.new_empty(qkv_raw.shape), conv_buf.contiguous()
     if qkv_raw.device.type in ("mps", "cuda"):
         x_cat = torch.cat([conv_buf, qkv_raw.transpose(1, 2)], dim=-1)  # [B, C, L+3]
         out = F.conv1d(x_cat, conv_w.unsqueeze(1), conv_b, groups=conv_w.size(0))
@@ -63,7 +70,11 @@ def fast_chunkwise_deltanet(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Exact Gated DeltaNet: dispatches to fused Triton FLA kernel on CUDA if installed,
     else solves the unit-lower triangular WY system in FP32."""
-    if _FLA_CHUNK_GDR is not None and q.device.type == "cuda":
+    if q.size(2) == 0:
+        raise ValueError("Expected at least one token")
+    if chunk_size <= 0:
+        raise ValueError(f"chunk_size must be positive, got {chunk_size}")
+    if _FLA_CHUNK_GDR is not None and q.device.type == "cuda" and torch.float64 not in (q.dtype, k.dtype, v.dtype):
         orig_dtype = v.dtype
         if torch.bfloat16 in (q.dtype, k.dtype, v.dtype):
             compute_dtype = torch.bfloat16
@@ -72,20 +83,21 @@ def fast_chunkwise_deltanet(
         else:
             compute_dtype = torch.float32
         # FLA expects [B, L, H, D] with matching q/k/v dtype, float32 log-decay g = log(alpha), and scale=1.0
-        g_log = (
-            torch.log(alpha.float().clamp(min=1e-4, max=1.0 - 1e-6)).transpose(1, 2).contiguous()
-        )
-        o_fla, S_fla = _FLA_CHUNK_GDR(
-            q=q.to(compute_dtype).transpose(1, 2).contiguous(),
-            k=k.to(compute_dtype).transpose(1, 2).contiguous(),
-            v=v.to(compute_dtype).transpose(1, 2).contiguous(),
-            g=g_log,
-            beta=beta.float().transpose(1, 2).contiguous(),
-            scale=1.0,
-            initial_state=S_init.float().contiguous(),
-            output_final_state=True,
-            use_qk_l2norm_in_kernel=False,
-        )
+        g_log = torch.log(alpha.float().clamp(min=1e-5, max=1.0)).transpose(1, 2).contiguous()
+        kwargs = {
+            "q": q.to(compute_dtype).transpose(1, 2).contiguous(),
+            "k": k.to(compute_dtype).transpose(1, 2).contiguous(),
+            "v": v.to(compute_dtype).transpose(1, 2).contiguous(),
+            "g": g_log,
+            "beta": beta.float().transpose(1, 2).contiguous(),
+            "scale": 1.0,
+            "initial_state": S_init.float().contiguous(),
+            "output_final_state": True,
+        }
+        if "use_qk_l2norm_in_kernel" in _FLA_GDR_PARAMS:
+            kwargs["use_qk_l2norm_in_kernel"] = False
+        with torch.cuda.device(q.device):
+            o_fla, S_fla = _FLA_CHUNK_GDR(**kwargs)
         return o_fla.transpose(1, 2).contiguous().to(orig_dtype), S_fla.to(orig_dtype)
 
     with torch.autocast(device_type=q.device.type, enabled=False):
@@ -96,12 +108,13 @@ def _deltanet_fallback(q, k, v, alpha, beta, S_init, chunk_size):
     B, H, L, dk = q.shape
     dv = v.size(-1)
     orig_dtype = v.dtype
-    qf = q.float()
-    kf = k.float()
-    vf = v.float()
-    af = alpha.float()
-    bf = beta.float()
-    Sf = S_init.float()
+    work_dtype = torch.float64 if orig_dtype == torch.float64 else torch.float32
+    qf = q.to(work_dtype)
+    kf = k.to(work_dtype)
+    vf = v.to(work_dtype)
+    af = alpha.to(work_dtype)
+    bf = beta.to(work_dtype)
+    Sf = S_init.to(work_dtype)
     C = chunk_size
     pad_len = (C - (L % C)) % C
     if pad_len > 0:
@@ -113,7 +126,7 @@ def _deltanet_fallback(q, k, v, alpha, beta, S_init, chunk_size):
 
     nc = qf.size(2) // C
     BH = B * H
-    tril, strict, _ = _get_masks(C, qf.device, torch.float32)
+    tril, strict = _get_masks(C, qf.device)
 
     q_c = qf.reshape(BH, nc, C, dk)
     k_c = kf.reshape(BH, nc, C, dk)
@@ -123,7 +136,7 @@ def _deltanet_fallback(q, k, v, alpha, beta, S_init, chunk_size):
 
     g = torch.cumsum(torch.log(a_c.clamp(min=1e-5, max=1.0)), dim=-1)
     exp_g = torch.exp(g)
-    diff_g = (g.unsqueeze(-1) - g.unsqueeze(-2)).clamp(-30.0, 0.0)
+    diff_g = (g.unsqueeze(-1) - g.unsqueeze(-2)).clamp(max=0.0)
     D_tril = torch.exp(diff_g) * tril
     D_strict = D_tril * strict
 
@@ -149,7 +162,7 @@ def _deltanet_fallback(q, k, v, alpha, beta, S_init, chunk_size):
 
     QKT = torch.matmul(q_c, k_c.transpose(-2, -1)) * D_tril
     g_last_all = g[:, :, -1:]
-    k_scaled_all = k_c * torch.exp((g_last_all - g).clamp(-30.0, 0.0)).unsqueeze(-1)
+    k_scaled_all = k_c * torch.exp((g_last_all - g).clamp(max=0.0)).unsqueeze(-1)
     exp_g_last_all = torch.exp(g_last_all).unsqueeze(-1)
 
     S = Sf.reshape(BH, dk, dv)

@@ -291,7 +291,10 @@ def build_niah_cases(
         if len(cands) < 32:
             cands = tok.single_token_candidates([f" {n}" for n in range(10, 500)])
     else:
-        cands = [(f" {i}", 20 + i) for i in range(64)]
+        n_cands = min(64, max(0, vocab_size - 20))
+        if n_cands < 3:
+            raise ValueError(f"build_niah_cases requires vocab_size >= 23, got {vocab_size}")
+        cands = [(f" {i}", 20 + i) for i in range(n_cands)]
 
     # 2-shot in-context copy demonstration so even a 68M base LM understands the exact retrieval cue
     if not overwrite:
@@ -579,8 +582,10 @@ def _sample_s3_batch(
             composed = tuple(s_p[g_p[k]] for k in range(3))
             cayley[s_i, g_i] = p2i[composed]
 
-    # Map group tokens cleanly into disjoint valid IDs inside [16, vocab_size - 1]
-    base_op = min(100, vocab_size - 20)
+    # Map group tokens cleanly into disjoint valid IDs inside [0, vocab_size - 1]
+    if vocab_size < 14:
+        raise ValueError(f"S3 state-tracking probe requires vocab_size >= 14, got {vocab_size}")
+    base_op = max(0, min(100, vocab_size - 20))
     base_st = base_op + 8
 
     ops = rng.integers(0, 6, size=(bs, n_ops))

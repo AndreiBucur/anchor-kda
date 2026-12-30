@@ -14,6 +14,8 @@ from experiments.pilot_eval import score
 def contexts(docs):
     if len(docs) % 4:
         raise ValueError("Donors require groups of four")
+    if docs.ndim != 2 or docs.shape[1] < 4097:
+        raise ValueError(f"Expected 2D docs with width >= 4097, got {tuple(docs.shape)}")
     order = np.random.default_rng(20261213).permutation(len(docs))
     real = docs[order]
     groups = dict(short=real[:, -1025:], shifted=real[:, -1025:], real=real)

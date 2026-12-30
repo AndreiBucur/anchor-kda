@@ -27,9 +27,9 @@ def select(rows, domain, prefix, enc, n_packed=256, n_long=64):
         txt = row.get(names[2]) or ""
         if len(txt) < 120 or not identity or not _is_val_hash(str(identity)):
             continue
-        key = sha(str(identity).encode())
+        key = sha(str(identity).encode("utf-8", errors="ignore"))
         tokens = enc.encode_ordinary(txt)
-        txt_sha = sha(txt.encode())
+        txt_sha = sha(txt.encode("utf-8", errors="ignore"))
         if offset < len(prefix):
             seq = tokens + [enc.eot_token]
             if not np.array_equal(prefix[offset : offset + len(seq)], seq):
@@ -77,21 +77,21 @@ def build(pilot, out, domain):
         else ("HuggingFaceFW/fineweb-edu", "sample-10BT")
     )
     metadata = json.loads((pilot / "data/meta.json").read_text())
-    revision = metadata.get("revisions", {}).get(domain)
-    ds = load_dataset(name, cfg, split="train", streaming=True, revision=revision)
+    revision = (metadata.get("revisions") or {}).get(domain)
+    # Verify local validation prefix before initiating any remote dataset stream.
     prefix = np.fromfile(pilot / "data" / f"val_{domain}.bin", dtype=np.uint16)
-    if not (
-        sha(prefix.tobytes())
-        == json.loads((pilot / "verified.json").read_text())[f"data/val_{domain}.bin"]
-    ):
-        raise ValueError(
-            'Check failed: sha(prefix.tobytes()) == json.loads((pilot / "verified.json").read_text())[f"data/val_{domain}.bin"]'
-        )
+    expected_sha = json.loads((pilot / "verified.json").read_text())[f"data/val_{domain}.bin"]
+    if sha(prefix.tobytes()) != expected_sha:
+        raise ValueError(f"Local data/val_{domain}.bin SHA-256 differs from verified.json")
+    ds = load_dataset(name, cfg, split="train", streaming=True, revision=revision)
     print(domain, "Verifying pilot stream and collecting new IDs", flush=True)
     packed, docs, manifest = select(ds, domain, prefix, enc)
     out.mkdir(exist_ok=True, parents=True)
     path = out / f"{domain}.npz"
-    np.savez(path, packed=packed, docs=docs)
+    tmp_npz = out / f".{domain}.tmp.npz"
+    with tmp_npz.open("wb") as fh:
+        np.savez(fh, packed=packed, docs=docs)
+    tmp_npz.replace(path)
     manifest.update(
         sha256=sha(path.read_bytes()),
         dataset=name,
@@ -100,14 +100,20 @@ def build(pilot, out, domain):
         packed_count=len(packed),
         doc_count=len(docs),
     )
-    (out / f"{domain}.json").write_text(json.dumps(manifest, indent=2))
+    meta_path = out / f"{domain}.json"
+    tmp_json = out / f".{domain}.json.tmp"
+    tmp_json.write_text(json.dumps(manifest, indent=2))
+    tmp_json.replace(meta_path)
     print(domain, packed.shape, docs.shape, manifest["sha256"])
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser()
-    p.add_argument("domain", choices=DOMAINS)
-    p.add_argument("--out", type=Path, default=Path("data/hold200"))
-    p.add_argument("--pilot", type=Path, default=Path("data"))
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("domain", choices=DOMAINS, help="Domain split to construct (code or eng)")
+    p.add_argument("--out", type=Path, default=Path("data/hold200"), help="Output holdout directory")
+    p.add_argument("--pilot", type=Path, default=Path("data"), help="Pilot data directory")
     args = p.parse_args()
-    build(args.pilot, args.out, args.domain)
+    try:
+        build(args.pilot, args.out, args.domain)
+    except (FileNotFoundError, ValueError, RuntimeError) as exc:
+        p.exit(1, f"Error: {exc}\n")

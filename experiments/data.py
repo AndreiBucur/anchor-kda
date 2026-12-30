@@ -15,6 +15,16 @@ def _is_val_hash(key: str, mod: int = 20) -> bool:
     return (int(hashlib.md5(key.encode("utf-8", errors="ignore")).hexdigest()[:8], 16) % mod) == 0
 
 
+def _fallback_key(txt: str) -> str:
+    return hashlib.md5(txt[:64].encode("utf-8", errors="ignore")).hexdigest()
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
 def prepare_mixed_dataset(
     data_dir: Path,
     target_train_tokens: int = 105_000_000,
@@ -32,15 +42,38 @@ def prepare_mixed_dataset(
         and (data_dir / "val_code.bin").exists()
         and (data_dir / "val_eng.bin").exists()
     ):
-        print(f"[Data] Reusing cached dataset in {data_dir}", flush=True)
-        return json.loads(meta_path.read_text(encoding="utf-8"))
+        cached = json.loads(meta_path.read_text(encoding="utf-8"))
+        cached_dry = bool(cached.get("dry_run", cached.get("vocab_size") == 4096))
+        cached_revs = cached.get("revisions") or {}
+        if (
+            cached_dry == dry_run
+            and (
+                dry_run
+                or (
+                    cached.get("train_tokens", 0) >= target_train_tokens
+                    and cached.get("val_code_tokens", 0) >= target_val_each
+                    and cached.get("val_eng_tokens", 0) >= target_val_each
+                    and bool(cached.get("require_ids", require_ids)) == require_ids
+                    and cached_revs.get("code") == code_revision
+                    and cached_revs.get("eng") == eng_revision
+                )
+            )
+        ):
+            print(f"[Data] Reusing cached dataset in {data_dir}", flush=True)
+            return cached
+        raise FileExistsError(
+            f"Cached dataset in {data_dir} does not match requested parameters; use a fresh output directory"
+        )
 
     data_dir.mkdir(parents=True, exist_ok=True)
     if dry_run:
         rng = np.random.default_rng(42)
         for name, n in [("train.bin", 40_000), ("val_code.bin", 12_000), ("val_eng.bin", 12_000)]:
-            rng.integers(1, 4096, size=n, dtype=np.uint16).tofile(data_dir / name)
+            tmp = data_dir / f".{name}.tmp"
+            rng.integers(1, 4096, size=n, dtype=np.uint16).tofile(tmp)
+            tmp.replace(data_dir / name)
         meta = {
+            "dry_run": True,
             "vocab_size": 4096,
             "train_tokens": 40_000,
             "val_code_tokens": 12_000,
@@ -48,7 +81,7 @@ def prepare_mixed_dataset(
             "bytes_per_tok_code": 3.5,
             "bytes_per_tok_eng": 4.2,
         }
-        meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+        _atomic_write_text(meta_path, json.dumps(meta, indent=2) + "\n")
         return meta
 
     import tiktoken
@@ -82,9 +115,9 @@ def prepare_mixed_dataset(
     code_tr_tok = code_va_tok = code_va_bytes = 0
     eng_tr_tok = eng_va_tok = eng_va_bytes = 0
 
-    f_tr = (data_dir / "train.bin").open("wb")
-    f_vc = (data_dir / "val_code.bin").open("wb")
-    f_ve = (data_dir / "val_eng.bin").open("wb")
+    tr_tmp = data_dir / ".train.bin.tmp"
+    vc_tmp = data_dir / ".val_code.bin.tmp"
+    ve_tmp = data_dir / ".val_eng.bin.tmp"
 
     buf_tr: list[int] = []
     buf_vc: list[int] = []
@@ -96,17 +129,22 @@ def prepare_mixed_dataset(
             np.asarray(buf, dtype=np.uint16).tofile(fh)
             buf.clear()
 
-    def _step_code() -> bool:
+    def _step_code(f_tr, f_vc) -> bool:
         nonlocal code_tr_tok, code_va_tok, code_va_bytes
         if code_tr_tok >= half_train and code_va_tok >= target_val_each:
             return False
-        row = next(ds_code)
+        try:
+            row = next(ds_code)
+        except StopIteration as exc:
+            raise RuntimeError(
+                f"CodeParrot stream exhausted early (train={code_tr_tok}/{half_train}, val={code_va_tok}/{target_val_each})"
+            ) from exc
         txt = row.get("content") or ""
         if len(txt) < 120:
             return True
         if require_ids and not (row.get("repo_name") or row.get("path")):
             return True
-        repo = str(row.get("repo_name") or row.get("path") or hash(txt[:64]))
+        repo = str(row.get("repo_name") or row.get("path") or _fallback_key(txt))
         ids = enc.encode_ordinary(txt)
         ids.append(eot)
         if _is_val_hash(repo):
@@ -124,17 +162,22 @@ def prepare_mixed_dataset(
                     _flush(f_tr, buf_tr)
         return True
 
-    def _step_eng() -> bool:
+    def _step_eng(f_tr, f_ve) -> bool:
         nonlocal eng_tr_tok, eng_va_tok, eng_va_bytes
         if eng_tr_tok >= half_train and eng_va_tok >= target_val_each:
             return False
-        row = next(ds_eng)
+        try:
+            row = next(ds_eng)
+        except StopIteration as exc:
+            raise RuntimeError(
+                f"FineWeb-Edu stream exhausted early (train={eng_tr_tok}/{half_train}, val={eng_va_tok}/{target_val_each})"
+            ) from exc
         txt = row.get("text") or ""
         if len(txt) < 120:
             return True
         if require_ids and not (row.get("id") or row.get("url")):
             return True
-        doc_id = str(row.get("id") or row.get("url") or hash(txt[:64]))
+        doc_id = str(row.get("id") or row.get("url") or _fallback_key(txt))
         ids = enc.encode_ordinary(txt)
         ids.append(eot)
         if _is_val_hash(doc_id):
@@ -153,28 +196,37 @@ def prepare_mixed_dataset(
         return True
 
     last_log = time.perf_counter()
-    while True:
-        did_code = _step_code()
-        did_eng = _step_eng()
-        if not did_code and not did_eng:
-            break
-        if time.perf_counter() - last_log > 15.0:
-            last_log = time.perf_counter()
-            print(
-                f"  [Data] code_tr={code_tr_tok / 1e6:.1f}M eng_tr={eng_tr_tok / 1e6:.1f}M | "
-                f"val_code={code_va_tok / 1e6:.2f}M val_eng={eng_va_tok / 1e6:.2f}M "
-                f"({time.perf_counter() - t0:.0f}s)",
-                flush=True,
-            )
+    try:
+        with tr_tmp.open("wb") as f_tr, vc_tmp.open("wb") as f_vc, ve_tmp.open("wb") as f_ve:
+            while True:
+                did_code = _step_code(f_tr, f_vc)
+                did_eng = _step_eng(f_tr, f_ve)
+                if not did_code and not did_eng:
+                    break
+                if time.perf_counter() - last_log > 15.0:
+                    last_log = time.perf_counter()
+                    print(
+                        f"  [Data] code_tr={code_tr_tok / 1e6:.1f}M eng_tr={eng_tr_tok / 1e6:.1f}M | "
+                        f"val_code={code_va_tok / 1e6:.2f}M val_eng={eng_va_tok / 1e6:.2f}M "
+                        f"({time.perf_counter() - t0:.0f}s)",
+                        flush=True,
+                    )
 
-    _flush(f_tr, buf_tr)
-    _flush(f_vc, buf_vc)
-    _flush(f_ve, buf_ve)
-    f_tr.close()
-    f_vc.close()
-    f_ve.close()
+            _flush(f_tr, buf_tr)
+            _flush(f_vc, buf_vc)
+            _flush(f_ve, buf_ve)
+    except Exception:
+        for tmp in (tr_tmp, vc_tmp, ve_tmp):
+            tmp.unlink(missing_ok=True)
+        raise
+
+    tr_tmp.replace(data_dir / "train.bin")
+    vc_tmp.replace(data_dir / "val_code.bin")
+    ve_tmp.replace(data_dir / "val_eng.bin")
 
     meta = {
+        "dry_run": False,
+        "require_ids": require_ids,
         "vocab_size": VOCAB_SIZE,
         "revisions": {"code": code_revision, "eng": eng_revision},
         "train_tokens": code_tr_tok + eng_tr_tok,
@@ -186,7 +238,7 @@ def prepare_mixed_dataset(
         "bytes_per_tok_eng": round(eng_va_bytes / max(eng_va_tok, 1), 6),
         "prep_wall_s": round(time.perf_counter() - t0, 1),
     }
-    meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+    _atomic_write_text(meta_path, json.dumps(meta, indent=2) + "\n")
     print(f"[Data] Done in {meta['prep_wall_s']}s: {json.dumps(meta)}", flush=True)
     return meta
 
@@ -199,18 +251,21 @@ if __name__ == "__main__":
     parser.add_argument("--code-revision", help="CodeParrot dataset commit")
     parser.add_argument("--eng-revision", help="FineWeb-Edu dataset commit")
     args = parser.parse_args()
-    args.root.mkdir(parents=True, exist_ok=False)
-    prepare_mixed_dataset(
-        args.root / "data",
-        1_010_000_000,
-        3_000_000,
-        require_ids=True,
-        code_revision=args.code_revision,
-        eng_revision=args.eng_revision,
-    )
-    signatures = {}
-    for part in ("train", "val_code", "val_eng"):
-        rel = f"data/{part}.bin"
-        with (args.root / rel).open("rb") as stream:
-            signatures[rel] = hashlib.file_digest(stream, "sha256").hexdigest()
-    (args.root / "verified.json").write_text(json.dumps(signatures, indent=2))
+    try:
+        args.root.mkdir(parents=True, exist_ok=False)
+        prepare_mixed_dataset(
+            args.root / "data",
+            1_010_000_000,
+            3_000_000,
+            require_ids=True,
+            code_revision=args.code_revision,
+            eng_revision=args.eng_revision,
+        )
+        signatures = {}
+        for part in ("train", "val_code", "val_eng"):
+            rel = f"data/{part}.bin"
+            with (args.root / rel).open("rb") as stream:
+                signatures[rel] = hashlib.file_digest(stream, "sha256").hexdigest()
+        _atomic_write_text(args.root / "verified.json", json.dumps(signatures, indent=2))
+    except (FileExistsError, RuntimeError, ValueError) as exc:
+        parser.exit(1, f"Error: {exc}\n")

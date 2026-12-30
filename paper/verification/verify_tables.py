@@ -123,6 +123,10 @@ HEADINGS = {
 }
 
 
+def _strip_comments(tex):
+    return re.sub(r"(?<!\\)((?:\\\\)*)%[^\n]*", r"\1", tex)
+
+
 def _decimals(text, expected, scope):
     actual = re.findall(r"[+-]?\d+\.\d+%?", text.replace(r"\%", "%"))
     rows.require(actual == expected, f"{scope} decimals: expected {expected}, found {actual}")
@@ -143,7 +147,7 @@ def _prose(tex, main):
     rows.require(len(sections) == 1, "Expected exactly one abstract")
     detached = main["detached"]["mean_3seed"]
     _decimals(sections[0], [f"{detached:.5f}", f"{signed:.5f}", f"{base:.5f}", f"{gain:.2f}%",
-                            f"{reduction('archive_full'):.2f}%"], "Abstract")
+                            f"{reduction('archive_full'):.2f}%", "0.5"], "Abstract")
 
     def following(label):
         start = tex.index(r"\label{tab:" + label + "}")
@@ -217,10 +221,93 @@ def _prose(tex, main):
                      and logged[seed]["shared_sha256"] == signature["shared_sha256"]
                      and logged[seed]["batch_sha256"] == signature["batch_sha256_by_step"][str(stop)],
                      f"Training log disagrees with trajectory or schedule for seed {seed}")
-    schedule = tex.split(r"\paragraph{Matching and schedule.}")[-1].split(r"\begin{table}")[0]
+    schedule = tex.split(r"\subsection{Matched training schedule}")[-1].split(r"\begin{table}")[0]
     for detail in (f"{warmup} warmup steps", f"step {total:,}", f"step {stop:,}",
                    f"{stop * tokens_per_step:,} tokens", rf"{100*scale:.2f}\% of peak"):
         rows.require(detail in schedule, f"Learning rate schedule missing {detail}")
+
+    # Section 4.2 gradient-switch summary prose
+    cont_data = _load("paper/continuation_results.json")
+    sw = cont_data["switches"]
+    d_vs_str = [sw[f"switch_{st}_strength_{tg}"]["primary"] - sw[f"switch_{st}_direction_{tg}"]["primary"]
+                for st in (1220, 5950) for tg in ("D01", "D02")]
+    d_vs_on = [sw[f"switch_{st}_on_{tg}"]["primary"] - sw[f"switch_{st}_direction_{tg}"]["primary"]
+               for st in (1220, 5950) for tg in ("D01", "D02")]
+    str_ci = cont_data["intervals"]["switch_5950_strength_D02"]["primary"]
+    sec42 = tex.split(r"\subsection{Results and interpretation}")[-1].split(r"\textbf{What remains unresolved.}")[0]
+    _decimals(sec42, [
+        f"{str_ci[0]:+.6f}", f"{str_ci[1]:+.6f}",
+        f"{min(d_vs_str):.5f}", f"{max(d_vs_str):.5f}",
+        f"{min(d_vs_on):.5f}", f"{max(d_vs_on):.5f}",
+    ], "Gradient switch interpretation")
+
+    # Section 5.1 16K context decomposition prose and 4K position-shifted reversals
+    clean16 = _load("paper/clean_validation_16k.json")
+    c200 = clean16["contrasts"]["200m_3seed_signed_minus_base"]["ssmax_1.0"]
+    m16 = clean16["models"]
+    eng_pairs = (("B02", "B01"), ("B04", "B03"), ("B06", "B05"))
+    eng_rf_diffs = [
+        sum(
+            (m16[s]["ssmax_1.0"]["eng"]["by_len"]["16384"]["per_span_bpb"][i]
+             - m16[s]["ssmax_1.0"]["eng"]["foreign_control"]["per_span_foreign_bpb"][i])
+            - (m16[b]["ssmax_1.0"]["eng"]["by_len"]["16384"]["per_span_bpb"][i]
+               - m16[b]["ssmax_1.0"]["eng"]["foreign_control"]["per_span_foreign_bpb"][i])
+            for s, b in eng_pairs
+        ) / len(eng_pairs)
+        for i in range(7)
+    ]
+    eng_r_diffs = [
+        sum(
+            m16[s]["ssmax_1.0"]["eng"]["by_len"]["16384"]["per_span_bpb"][i]
+            - m16[b]["ssmax_1.0"]["eng"]["by_len"]["16384"]["per_span_bpb"][i]
+            for s, b in eng_pairs
+        ) / len(eng_pairs)
+        for i in range(7)
+    ]
+    ctx_sec = following("context")[0].split(r"\subsection{Exact retrieval}")[0]
+    code_ci = c200["code"]["seed_averaged_16384"]["paired_doc_ci95"]
+    eng_ci = c200["eng"]["seed_averaged_16384"]["paired_doc_ci95"]
+    code_rs = c200["code"]["seed_averaged_real_minus_short_16k"]
+    eng_rs = c200["eng"]["seed_averaged_real_minus_short_16k"]
+    eff = cont_data["effects"]
+    def _rs_raw(dom, tags):
+        n_d = m16[tags[0]]["ssmax_1.0"][dom]["n_docs"]
+        return sum(
+            m16[t]["ssmax_1.0"][dom]["by_len"]["16384"]["per_span_bpb"][i]
+            - m16[t]["ssmax_1.0"][dom]["by_len"]["1024"]["per_span_bpb"][i]
+            for t in tags for i in range(n_d)
+        ) / (len(tags) * n_d)
+
+    base_tags, signed_tags = ("B01", "B03", "B05"), ("B02", "B04", "B06")
+    code_b_rs, eng_b_rs = _rs_raw("code", base_tags), _rs_raw("eng", base_tags)
+    code_s_rs, eng_s_rs = _rs_raw("code", signed_tags), _rs_raw("eng", signed_tags)
+    ctx_expected = [
+        f"{sum(eng_rf_diffs)/len(eng_rf_diffs):+.5f}",
+        f"{code_ci[0]:+.4f}", f"{code_ci[1]:+.4f}",
+        f"{eng_ci[0]:+.4f}", f"{eng_ci[1]:+.4f}",
+        *(f"{c200['code']['per_seed_16384'][s]['a_minus_b']:+.4f}" for s in rows.SEEDS),
+        f"{min(eng_r_diffs):+.5f}", f"{max(eng_r_diffs):+.5f}",
+        f"{c200['eng']['per_seed_16384']['42']['a_minus_b']:+.4f}",
+        f"{code_b_rs:+.5f}", f"{eng_b_rs:+.5f}",
+        f"{code_s_rs:+.5f}", f"{eng_s_rs:+.5f}",
+        f"{code_s_rs - code_b_rs:+.5f}", *(f"{v:+.5f}" for v in code_rs["paired_doc_ci95"]),
+        f"{eng_s_rs - eng_b_rs:+.5f}", *(f"{v:+.5f}" for v in eng_rs["paired_doc_ci95"]),
+    ]
+    _decimals(ctx_sec, ctx_expected, "16K context prose")
+    ctx_limits = following("context")[1].split(r"\subsection{Exact retrieval}")[0]
+    _decimals(ctx_limits, [
+        f"{eff['B02-B01']['6103']['code']['interference']:+.5f}",
+        f"{eff['B04-B03']['6103']['code']['interference']:+.5f}",
+        f"{eff['B02-B01']['6103']['eng']['interference']:+.5f}",
+        f"{eff['B04-B03']['6103']['eng']['interference']:+.5f}",
+    ], "4K prefix replacement limits")
+
+    # Section 5.2 exact retrieval prose
+    swla200 = _load("paper/swla_niah_200m_signed.json")["summary"]["by_arm"]
+    nll_gap = swla200["signed"]["swla_fixed_logn"]["16384"]["mean_target_nll"] - swla200["base"]["swla_fixed_logn"]["16384"]["mean_target_nll"]
+    nll_swla_delta = swla200["signed"]["swla_fixed_logn"]["16384"]["mean_target_nll"] - swla200["signed"]["fixed_logn"]["16384"]["mean_target_nll"]
+    needles_prose = following("needles")[0].split(r"\section{Related work}")[0]
+    _decimals(needles_prose, [f"{nll_gap:.2f}", f"{nll_swla_delta:.2f}"], "16K retrieval prose")
 
     factorial = _load("paper/factorial_2x2_200m.json")
     # Use the per-seed precision for interaction and shares, including 94.3498%.
@@ -241,10 +328,90 @@ def _prose(tex, main):
         expected.extend(f"{v:+.5f}" for v in (diff["a_minus_b"], *diff["paired_doc_ci95"]))
     _decimals(following("factorial2x2")[0], expected, "Factorial contrasts")
 
+    # Appendix B effective-rank correlation prose
+    v0_data = _load("paper/v0_mechanism_200m.json")["arms"]
+    cvx_data = _load("paper/convex_200m.json")
+    arm_ranks, arm_losses, c_ranks, c_losses = [], [], [], []
+    for arm in rows.ARMS:
+        if arm == "convex":
+            r3 = [cvx_data["seeds"][s]["v0_mechanism"]["v0_eff_rank"] for s in rows.SEEDS]
+            l3 = [cvx_data["seeds"][s]["hold200"]["full_mean"] for s in rows.SEEDS]
+        else:
+            r3 = [v0_data[arm]["seeds"][s]["v0_eff_rank"] for s in rows.SEEDS]
+            l3 = [main[arm]["seeds"][s]["mean"] for s in rows.SEEDS]
+        rm, lm = sum(r3) / len(r3), sum(l3) / len(l3)
+        arm_ranks.append(rm)
+        arm_losses.append(lm)
+        c_ranks.extend(x - rm for x in r3)
+        c_losses.extend(x - lm for x in l3)
+
+    def _pearson(xs, ys):
+        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+        num = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+        den = math.sqrt(sum((x - mx) ** 2 for x in xs) * sum((y - my) ** 2 for y in ys))
+        return num / den
+
+    v0_prose = following("v0_mech_200m")[0].split(r"\section{Context panels")[0]
+    _decimals(v0_prose, [f"{_pearson(arm_ranks, arm_losses):+.3f}", f"{_pearson(c_ranks, c_losses):+.3f}"],
+              "Effective rank correlations")
+
+    # Appendix D.1 LAMBADA repetition prose
+    slices = _load("paper/preflight_slices.json")
+    rep_prose = following("repetition")[0].split(r"\subsection{Perplexity")[0]
+    rep_first_para = rep_prose.split("\n\n")[1]
+    u68 = f"{slices['68m_s137']['lambada']['unseen']['acc_pp']['mean']:.2f}"
+    u164 = f"{slices['164m_s42']['lambada']['unseen']['acc_pp']['mean']:.2f}"
+    rows.require(u68 == u164, f"LAMBADA unseen gains disagree across scales: {u68} vs {u164}")
+    _decimals(rep_first_para, [
+        f"{slices['68m_s137']['lambada']['repeated']['acc_pp']['mean']:.2f}",
+        f"{slices['164m_s42']['lambada']['repeated']['acc_pp']['mean']:.2f}",
+        u68,
+    ], "LAMBADA repetition prose")
+
+    # Appendix E L4 decode timing, memory, and agreement prose
+    l4 = _load("paper/decode_bench_cuda_v2.json")
+    b16 = l4["pairs"]["164M (s42)"]["anchor"]["by_batch"]["16"]["16384"]
+    b1 = l4["pairs"]["164M (s42)"]["anchor"]["by_batch"]["1"]["16384"]
+    speedup = b16["fused_absorbed"]["median_tok_per_s"] / b16["eager"]["median_tok_per_s"]
+    e16_s = max(t["cuda_peaks"]["steady_decode"]["allocated_bytes"] for t in b16["eager"]["trials"])
+    a16_s = max(t["cuda_peaks"]["steady_decode"]["allocated_bytes"] for t in b16["fused_absorbed"]["trials"])
+    e16_c = max(t["cuda_peaks"]["synthetic_run"]["allocated_bytes"] for t in b16["eager"]["trials"])
+    a16_c = max(t["cuda_peaks"]["synthetic_run"]["allocated_bytes"] for t in b16["fused_absorbed"]["trials"])
+    e1_s = max(t["cuda_peaks"]["steady_decode"]["allocated_bytes"] for t in b1["eager"]["trials"])
+    a1_s = max(t["cuda_peaks"]["steady_decode"]["allocated_bytes"] for t in b1["fused_absorbed"]["trials"])
+    l4_hits = l4_rows = 0
+    l4_kls = []
+    l4_max_diff = 0.0
+    for pair in l4["pairs"].values():
+        for role in ("kimi", "anchor"):
+            for by_l in pair[role]["by_batch"].values():
+                for cell in by_l.values():
+                    v = cell["fused_absorbed"]["validation_timed_dtype"]
+                    l4_hits += v["argmax_matches"]
+                    l4_rows += v["rows"]
+                    l4_max_diff = max(l4_max_diff, v["max_abs_logit_diff"])
+                    for row in v["kl_eager_to_mode_nats"]:
+                        l4_kls.extend(row)
+    l4_kls.sort()
+    mid = len(l4_kls) // 2
+    med_kl = (l4_kls[mid - 1] + l4_kls[mid]) / 2 if len(l4_kls) % 2 == 0 else l4_kls[mid]
+    l4_paras = following("decode_l4")
+    _decimals(l4_paras[1], [
+        f"{speedup:.2f}",
+        f"{100 * (1 - a16_s / e16_s):.1f}%",
+        f"{100 * (1 - a16_c / e16_c):.1f}%",
+        f"{(a1_s - e1_s) / (1024 * 1024):.1f}",
+    ], "L4 timing and memory prose")
+    _decimals(l4_paras[2].split(r"\begin{table}")[0], [
+        f"{100 * l4_hits / l4_rows:.1f}%",
+        f"{med_kl:.4f}",
+        f"{l4_max_diff:.2f}",
+    ], "L4 numerical agreement prose")
+
 
 def verify_paper(tex):
     """Raise ValueError on an inconsistent row or headline, including under python -O."""
-    tex = re.sub(r"(?<!\\)%[^\n]*", "", tex)
+    tex = _strip_comments(tex)
     tables = _tables(tex)
     rows.require(tables.keys() == HEADINGS.keys(), f"Unexpected or missing tables: {tables.keys() ^ HEADINGS.keys()}")
     for label, (heading, _) in tables.items():
@@ -270,7 +437,7 @@ def _checkpoints(tex, required):
     tier = _load("paper/tier_a_results.json")
     models = tier["a2_a4_a5"]["models"]
     rope_sha = _load("paper/rope_tf_1b.json")["meta"]["ckpt_sha256"]
-    normalized = _cell(re.sub(r"(?<!\\)%[^\n]*", "", tex))
+    normalized = _cell(_strip_comments(tex))
     rows.require(f"transformer_rope_s42({rope_sha[:12]})" in normalized, "Missing RoPE checkpoint prefix")
     names = ("kimi_68m_s137", "anchor_68m_s137", "kimi_164m_s42", "anchor_164m_s42", "anchor_gdn_68m_s42")
     missing = []
@@ -290,8 +457,8 @@ def _checkpoints(tex, required):
         with p.open("rb") as f:
             rows.require(hashlib.file_digest(f, "sha256").hexdigest() == digest, f"SHA-256 mismatch for {rel}")
     rows.require(not (required and missing), f"Missing required checkpoints: {missing}")
-    print(f"[INFO] Verified {len(expected_ckpts)-len(missing)}/{len(expected_ckpts)} local checkpoint files. "
-          "Use --require-checkpoints to require all five.")
+    hint = "" if required else " Use --require-checkpoints to require all five."
+    print(f"[INFO] Verified {len(expected_ckpts)-len(missing)}/{len(expected_ckpts)} local checkpoint files.{hint}")
 
 
 def main(argv=None):

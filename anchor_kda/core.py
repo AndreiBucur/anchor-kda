@@ -14,6 +14,8 @@ VOCAB_SIZE = 50304
 
 @dataclass
 class ArchConfig:
+    """Architecture hyperparameters and optional feature flags."""
+
     vocab_size: int = VOCAB_SIZE
     d_model: int = 96
     max_params: int = 500_000
@@ -80,9 +82,21 @@ def masked_ce_loss(
     flat_logits = logits.reshape(B * L, V)
     flat_targets = targets.reshape(B * L)
     flat_mask = mask.reshape(B * L).float()
-    per_tok = F.cross_entropy(flat_logits, flat_targets, reduction="none")
-    denom = flat_mask.sum().clamp_min(1.0)
-    return (per_tok * flat_mask).sum() / denom
+    active = flat_mask > 0
+    if not active.any():
+        return flat_logits.sum() * 0.0
+    per_tok = F.cross_entropy(flat_logits[active], flat_targets[active], reduction="none")
+    weights = flat_mask[active]
+    denom = weights.sum().clamp_min(1.0)
+    return (per_tok * weights).sum() / denom
+
+
+def l2_normalize(x: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+    """L2-normalize along the last dim, upcasting FP16 to avoid 1/eps backward overflow."""
+    if x.dtype == torch.float16:
+        # Ensure 1/eps fits in FP16 (max 65504) so zero-norm inputs stay finite on cast back.
+        return F.normalize(x.float(), dim=-1, eps=max(eps, 1e-4)).to(x.dtype)
+    return F.normalize(x, dim=-1, eps=eps)
 
 
 def inverse_rms(x: torch.Tensor, eps: float) -> torch.Tensor:

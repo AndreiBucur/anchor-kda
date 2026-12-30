@@ -16,6 +16,15 @@ runs/
 *.npz
 *.bin
 *.safetensors
+*.zst
+*.tmp
+*.so
+*.dylib
 *.log
+*.aux
+*.bbl
+*.blg
+*.out
+*.synctex.gz
 *.zip
 *.tar.gz

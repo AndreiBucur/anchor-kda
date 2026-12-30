@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 from typing import Any, Optional
 
@@ -14,14 +15,21 @@ from anchor_kda.core import (
     BaseArchitecture,
     RMSNorm,
     _middle_hybrid_attn_indices,
+    l2_normalize,
     masked_ce_loss,
 )
 from anchor_kda.ops import fast_causal_conv4, fast_chunkwise_deltanet
 
 try:  # Fused Triton GDR kernel on CUDA (flash-linear-attention)
     from fla.ops.gated_delta_rule import chunk_gated_delta_rule as _FLA_CHUNK_GDR  # type: ignore
+
+    try:
+        _FLA_GDR_PARAMS = set(inspect.signature(_FLA_CHUNK_GDR).parameters.keys())
+    except Exception:
+        _FLA_GDR_PARAMS = set()
 except Exception:  # pragma: no cover - CPU/MPS
     _FLA_CHUNK_GDR = None
+    _FLA_GDR_PARAMS = set()
 
 
 def gdn_chunk(
@@ -34,7 +42,11 @@ def gdn_chunk(
     chunk_size: int,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Gated delta rule with log-space decay. FLA Triton on CUDA, exact PyTorch WY elsewhere."""
-    if _FLA_CHUNK_GDR is not None and q.is_cuda:
+    if q.size(2) == 0:
+        raise ValueError("Expected at least one token")
+    if chunk_size <= 0:
+        raise ValueError(f"chunk_size must be positive, got {chunk_size}")
+    if _FLA_CHUNK_GDR is not None and q.is_cuda and torch.float64 not in (q.dtype, k.dtype, v.dtype):
         orig_dtype = v.dtype
         if torch.bfloat16 in (q.dtype, k.dtype, v.dtype):
             cdt = torch.bfloat16
@@ -42,19 +54,23 @@ def gdn_chunk(
             cdt = torch.float16
         else:
             cdt = torch.float32
-        o, S = _FLA_CHUNK_GDR(
-            q=q.to(cdt).transpose(1, 2).contiguous(),
-            k=k.to(cdt).transpose(1, 2).contiguous(),
-            v=v.to(cdt).transpose(1, 2).contiguous(),
-            g=g.float().transpose(1, 2).contiguous(),
-            beta=beta.float().transpose(1, 2).contiguous(),
-            scale=1.0,
-            initial_state=S0.float().contiguous(),
-            output_final_state=True,
-            use_qk_l2norm_in_kernel=False,
-        )
+        kwargs: dict[str, Any] = {
+            "q": q.to(cdt).transpose(1, 2).contiguous(),
+            "k": k.to(cdt).transpose(1, 2).contiguous(),
+            "v": v.to(cdt).transpose(1, 2).contiguous(),
+            "g": g.float().transpose(1, 2).contiguous(),
+            "beta": beta.float().transpose(1, 2).contiguous(),
+            "scale": 1.0,
+            "initial_state": S0.float().contiguous(),
+            "output_final_state": True,
+        }
+        if "use_qk_l2norm_in_kernel" in _FLA_GDR_PARAMS:
+            kwargs["use_qk_l2norm_in_kernel"] = False
+        with torch.cuda.device(q.device):
+            o, S = _FLA_CHUNK_GDR(**kwargs)
         return o.transpose(1, 2).contiguous().to(orig_dtype), S.to(orig_dtype)
-    return fast_chunkwise_deltanet(q, k, v, torch.exp(g.float()), beta, S0, chunk_size=chunk_size)
+    g_work = g.to(torch.float64 if v.dtype == torch.float64 else torch.float32)
+    return fast_chunkwise_deltanet(q, k, v, torch.exp(g_work), beta, S0, chunk_size=chunk_size)
 
 
 class QwenGDNBlock(nn.Module):
@@ -71,6 +87,9 @@ class QwenGDNBlock(nn.Module):
         use_gated_v0: bool = False,
     ):
         super().__init__()
+        if chunk_size <= 0:
+            raise ValueError(f"chunk_size must be positive, got {chunk_size}")
+        self.d_model = d_model
         self.n_heads = n_heads
         self.d_k = d_k
         self.d_v = d_v
@@ -133,8 +152,9 @@ class QwenGDNBlock(nn.Module):
         return (S, conv_buf)
 
     def _log_decay(self, h: torch.Tensor) -> torch.Tensor:
-        a = self.gates_proj_a(h).float()
-        g = -torch.exp(self.A_log.float().clamp(-10.0, 4.0)) * F.softplus(a + self.dt_bias.float())
+        wdt = torch.float64 if h.dtype == torch.float64 else torch.float32
+        a = self.gates_proj_a(h).to(wdt)
+        g = -torch.exp(self.A_log.to(wdt).clamp(-10.0, 4.0)) * F.softplus(a + self.dt_bias.to(wdt))
         # Bound per-step log-decay to [-10, -1e-6] (alpha in [4.5e-5, 1-1e-6]), preventing bf16 Triton cumsum underflow/NaN
         return g.clamp(min=-10.0, max=-1e-6)
 
@@ -157,6 +177,8 @@ class QwenGDNBlock(nn.Module):
         return_v_raw: bool = False,
     ):
         B, L, _ = x.shape
+        if L == 0:
+            raise ValueError("Expected at least one token")
         H = self.n_heads
         S, conv_buf = state
         h = self.norm1(x)
@@ -165,8 +187,8 @@ class QwenGDNBlock(nn.Module):
             conv_buf = conv_buf.to(qkv_raw.dtype)
         qkv, new_conv_buf = fast_causal_conv4(qkv_raw, conv_buf, self.conv_w, self.conv_b)
         q, k, v = torch.split(qkv, [self.k_total, self.k_total, self.v_total], dim=-1)
-        q = F.normalize(q.view(B, L, H, self.d_k), dim=-1, eps=1e-6).transpose(1, 2)
-        k = F.normalize(k.view(B, L, H, self.d_k), dim=-1, eps=1e-6).transpose(1, 2)
+        q = l2_normalize(q.view(B, L, H, self.d_k), eps=1e-6).transpose(1, 2)
+        k = l2_normalize(k.view(B, L, H, self.d_k), eps=1e-6).transpose(1, 2)
         v_raw = v.view(B, L, H, self.d_v).transpose(1, 2)
         if self.use_gated_v0 and v0 is not None:
             g_v0 = torch.tanh(self.gates_proj_v0(h)).transpose(1, 2).unsqueeze(-1).to(v_raw.dtype)
@@ -208,8 +230,8 @@ class QwenGDNBlock(nn.Module):
         qkv = F.silu((win * self.conv_w.unsqueeze(0)).sum(dim=-1) + self.conv_b)
         new_conv_buf = win[:, :, 1:]
         q, k, v = torch.split(qkv, [self.k_total, self.k_total, self.v_total], dim=-1)
-        q = F.normalize(q.view(B, H, self.d_k), dim=-1, eps=1e-6)
-        k = F.normalize(k.view(B, H, self.d_k), dim=-1, eps=1e-6)
+        q = l2_normalize(q.view(B, H, self.d_k), eps=1e-6)
+        k = l2_normalize(k.view(B, H, self.d_k), eps=1e-6)
         v_raw = v.view(B, H, self.d_v)
         if self.use_gated_v0 and v0 is not None:
             g_v0 = torch.tanh(self.gates_proj_v0(h)).unsqueeze(-1).to(v_raw.dtype)
@@ -219,12 +241,23 @@ class QwenGDNBlock(nn.Module):
         alpha = torch.exp(self._log_decay(h)).view(B, H, 1, 1)
         beta_raw = torch.sigmoid(self.gates_proj_beta(h)).view(B, H, 1)
         beta = (2.0 * beta_raw) if self.use_householder else beta_raw
-        if S.dtype != v.dtype:
-            S = S.to(v.dtype)
-        S_dec = alpha.to(S.dtype) * S
-        v_old = torch.einsum("bhkd,bhk->bhd", S_dec, k)
-        S_new = S_dec + torch.einsum("bhk,bhd->bhkd", k, beta * (v - v_old))
-        o = torch.einsum("bhkd,bhk->bhd", S_new, q)
+        orig_dtype = v.dtype
+        if orig_dtype in (torch.float16, torch.bfloat16):
+            with torch.autocast(device_type=v.device.type, enabled=False):
+                S_dec = alpha.float() * S.float()
+                kf, vf, qf, bf = k.float(), v.float(), q.float(), beta.float()
+                v_old = torch.einsum("bhkd,bhk->bhd", S_dec, kf)
+                S_new_f = S_dec + torch.einsum("bhk,bhd->bhkd", kf, bf * (vf - v_old))
+                o = torch.einsum("bhkd,bhk->bhd", S_new_f, qf).to(orig_dtype)
+                S_new = S_new_f.to(orig_dtype)
+        else:
+            with torch.autocast(device_type=v.device.type, enabled=False):
+                if S.dtype != v.dtype:
+                    S = S.to(v.dtype)
+                S_dec = alpha.to(S.dtype) * S
+                v_old = torch.einsum("bhkd,bhk->bhd", S_dec, k)
+                S_new = S_dec + torch.einsum("bhk,bhd->bhkd", k, beta * (v - v_old))
+                o = torch.einsum("bhkd,bhk->bhd", S_new, q)
         o = self.head_norm(o).reshape(B, self.v_total) * F.silu(self.g_out(h).clamp(-10.0, 10.0))
         x = x + self.out_proj(o)
         h2 = self.norm2(x)
@@ -312,10 +345,16 @@ class GatedAttnBlock(nn.Module):
         yarn_beta_slow: float = 1.0,
     ):
         super().__init__()
+        if n_heads <= 0 or d_model % n_heads != 0:
+            raise ValueError(f"d_model ({d_model}) must be divisible by positive n_heads ({n_heads})")
+        if logn_ref_len <= 0:
+            raise ValueError(f"logn_ref_len must be positive, got {logn_ref_len}")
+        self.d_model = d_model
         self.n_heads = n_heads
         self.d_head = d_model // n_heads
         self.use_output_gate = use_output_gate
         self.use_logn_attn = use_logn_attn
+        self.fixed_logn = False
         self.logn_ref_log = math.log(float(logn_ref_len) + 1.0)
         self.use_rope = use_rope
         self.rope_base = float(rope_base)
@@ -340,7 +379,10 @@ class GatedAttnBlock(nn.Module):
         self.w_down = nn.Linear(hidden, d_model, bias=False)
 
     def _apply_logn(self, q: torch.Tensor, pos: torch.Tensor) -> torch.Tensor:
-        ratio = torch.log(pos + 1.0) / self.logn_ref_log - 1.0
+        ratio = torch.log(pos + 1.0) / self.logn_ref_log
+        if self.fixed_logn:
+            return q * ratio.clamp_min(1.0).to(q.dtype)
+        ratio = ratio - 1.0
         scale = (1.0 + self.logn_alpha.to(q.dtype) * ratio.to(q.dtype)).clamp(min=0.5, max=2.5)
         return q * scale
 
@@ -371,8 +413,9 @@ class GatedAttnBlock(nn.Module):
                 beta_fast=self.yarn_beta_fast,
                 beta_slow=self.yarn_beta_slow,
             )
-        if self.use_logn_attn:
-            pos = torch.arange(1, L + 1, device=x.device, dtype=torch.float32).view(1, 1, L, 1)
+        if self.use_logn_attn or self.fixed_logn:
+            pos_dtype = torch.float64 if q.dtype == torch.float64 else torch.float32
+            pos = torch.arange(1, L + 1, device=x.device, dtype=pos_dtype).view(1, 1, L, 1)
             q = self._apply_logn(q, pos)
         o = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         o = o.transpose(1, 2).contiguous().view(B, L, D)
@@ -399,9 +442,10 @@ class GatedAttnBlock(nn.Module):
         if kv_cache is not None:
             k = torch.cat([kv_cache[0].to(k.dtype), k], dim=2)
             v = torch.cat([kv_cache[1].to(v.dtype), v], dim=2)
-        if self.use_logn_attn:
+        if self.use_logn_attn or self.fixed_logn:
             T = k.size(2)
-            pos = torch.tensor(float(T), device=x.device, dtype=torch.float32).view(1, 1, 1, 1)
+            pos_dtype = torch.float64 if q.dtype == torch.float64 else torch.float32
+            pos = torch.tensor(float(T), device=x.device, dtype=pos_dtype).view(1, 1, 1, 1)
             q = self._apply_logn(q, pos)
         o = F.scaled_dot_product_attention(q, k, v, is_causal=False)
         o = o.transpose(1, 2).contiguous().view(B, 1, D)
@@ -512,7 +556,7 @@ class QwenGDNHybrid(_HybridLM):
         n_heads = int(cfg.extra.get("n_heads", 4))
         d_k = int(cfg.extra.get("d_k", max(16, d // n_heads)))
         d_v = int(cfg.extra.get("d_v", max(16, d // n_heads)))
-        chunk_size = int(cfg.extra.get("kda_chunk_size", 16))
+        chunk_size = int(cfg.extra.get("kda_chunk_size", cfg.extra.get("chunk_size", 16)))
         use_householder = bool(cfg.extra.get("use_householder", False))
         use_gated_v0 = bool(cfg.extra.get("use_gated_v0", False))
         use_logn_attn = bool(cfg.extra.get("use_logn_attn", False))
@@ -570,6 +614,7 @@ class AnchorGDNHybrid(QwenGDNHybrid):
         extra.setdefault("use_householder", True)
         extra.setdefault("use_gated_v0", True)
         extra.setdefault("use_logn_attn", True)
+        extra.setdefault("logn_ref_len", 1024)
         super().__init__(
             ArchConfig(
                 vocab_size=cfg.vocab_size,
@@ -585,6 +630,8 @@ def _tf_ffn_hidden_for_target(
     d: int, n_layers: int, n_heads: int, vocab: int, target_params: int
 ) -> int:
     """FFN width so an n-layer Transformer++ matches `target_params` (multiple of 8)."""
+    if n_layers <= 0:
+        raise ValueError(f"n_layers must be positive, got {n_layers}")
     emb = vocab * d
     per_layer_fixed = 4 * d * d + 2 * d + 2 * (d // max(1, n_heads))  # attn + norms
     per_layer_budget = (target_params - emb - d) / n_layers - per_layer_fixed

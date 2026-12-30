@@ -122,7 +122,11 @@ def _resolve_preset(
             d_model = int(ov.pop("d_model"))
         if "max_params" in ov:
             max_params = int(ov.pop("max_params"))
+        if "chunk_size" in ov and "kda_chunk_size" not in ov:
+            ov["kda_chunk_size"] = int(ov["chunk_size"])
         extra.update(ov)
+    if int(extra["logn_ref_len"]) <= 0:
+        raise ValueError(f"logn_ref_len must be positive, got {extra['logn_ref_len']!r}")
     return vocab_size, d_model, max_params, extra
 
 
@@ -155,8 +159,6 @@ def create_anchor_kda(
             )
         )
     if fixed_logn:
-        if extra["logn_ref_len"] <= 0:
-            raise ValueError("fixed_logn requires a positive logn_ref_len")
         for kind, block in zip(model.block_types, model.blocks):
             if kind == "mla":
                 block.fixed_logn = True
@@ -169,6 +171,7 @@ def create_anchor_gdn(
     seed: int = 42,
     chunk_size: int = 64,
     logn_ref_len: int = 1024,
+    fixed_logn: bool = False,
     overrides: Optional[dict[str, Any]] = None,
 ) -> AnchorGDN:
     """Instantiate a paper-matched AnchorGDN model (`scale` in {'20m', '68m', '164m'})."""
@@ -177,7 +180,7 @@ def create_anchor_gdn(
     )
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(seed)
-        return AnchorGDN(
+        model = AnchorGDN(
             ArchConfig(
                 vocab_size=vocab_size,
                 d_model=d_model,
@@ -186,6 +189,11 @@ def create_anchor_gdn(
                 extra=extra,
             )
         )
+    if fixed_logn:
+        for kind, block in zip(model.block_types, model.blocks):
+            if kind == "attn":
+                block.fixed_logn = True
+    return model
 
 
 __all__ = [
@@ -206,7 +214,13 @@ __all__ = [
 ]
 
 
-def create_model(size: str = "68m", variant: str = "signed", seed: int = 42) -> AnchorKDA:
+def create_model(
+    size: str = "68m",
+    variant: str = "signed",
+    seed: int = 42,
+    *,
+    fixed_logn: bool = False,
+) -> AnchorKDA:
     """Build a random model with the matched study's shared Kimi initialization.
 
     Only the 68m setting was used in the main three-seed comparison. The
@@ -232,6 +246,7 @@ def create_model(size: str = "68m", variant: str = "signed", seed: int = 42) -> 
         model = create_anchor_kda(
             size,
             seed=seed,
+            fixed_logn=fixed_logn,
             overrides={
                 "use_logn_mla": False,
                 "use_householder": False,

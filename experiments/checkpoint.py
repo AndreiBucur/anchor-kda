@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import math
 import time
@@ -65,9 +66,9 @@ def _load_checkpoint_model(
     device: torch.device,
 ) -> tuple[torch.nn.Module, dict[str, Any]]:
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=True)
-    if not isinstance(ck, dict) or "model" not in ck:
+    if not isinstance(ck, dict) or not {"model", "arch", "preset"}.issubset(ck):
         raise ValueError(
-            f"Unsupported checkpoint format in {ckpt_path}; expected a dictionary with model weights"
+            f"Unsupported checkpoint format in {ckpt_path}; expected a dictionary with model, arch, and preset"
         )
 
     arch = str(ck["arch"])
@@ -111,10 +112,10 @@ def _load_val_memmap(val_bin: Path, vocab_size: int) -> np.memmap:
 
 def _select_eval_starts(val_len: int, seq_len: int, n_seqs: int) -> list[int]:
     max_start = val_len - seq_len - 1
-    if max_start <= 0:
+    if max_start <= 0 or n_seqs <= 0:
         return []
     # Cap n_seqs to the number of non-overlapping or distinct starts available
-    effective_n = max(1, min(n_seqs, max_start))
+    effective_n = min(n_seqs, max_start)
     if effective_n == 1:
         return [0]
     stride = max(1, max_start // effective_n)
@@ -145,10 +146,12 @@ def evaluate_horizon(
     # Cap batch size for long horizons to prevent unnecessary activation OOMs
     eff_bs = 1 if seq_len >= 2048 else max(1, min(bs, n_seqs))
     starts = _select_eval_starts(val_len, seq_len, n_seqs)
+    if not starts:
+        raise ValueError(f"n_seqs must be positive, got {n_seqs}")
     amp_ctx = (
-        torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16)
-        if use_bf16
-        else torch.amp.autocast(device_type="cpu", enabled=False)
+        torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16)
+        if use_bf16 and device.type in ("cuda", "cpu")
+        else contextlib.nullcontext()
     )
 
     _clear_device_cache(device)

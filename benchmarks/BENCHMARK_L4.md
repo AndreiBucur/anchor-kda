@@ -15,7 +15,7 @@ At batch 16 and 16,384 tokens, the earlier 164M Anchor model decoded at 724.65 t
 
 - NVIDIA L4, CUDA 13.0, PyTorch 2.14.1+cu130, bf16. Kimi then Anchor at each size, rotating mode order. Median aggregate throughput over three trials after eight warmup steps and 48 timed greedy steps per trial.
 - A random 1K prefill supplied the recurrent endpoint. The harness tiled only the MLA history. It freed staging caches before timing. These measurements omit real 16K prefill, conversion and first-token latency.
-- The 164M Anchor steady peak fell by 56.2%. Including conversion, the synthetic peak fell by 6.4%. At batch one and 16K, holding both weight sets raised steady allocation by 52.6 MiB.
+- The 164M Anchor steady peak fell by 56.2%. Including conversion, the synthetic peak fell by 6.4%. At batch one and 16K, holding both weight sets raised steady allocation by 52.7 MiB.
 - Greedy agreement uses eight random teacher-forced tokens per row against eager decoding. Across all shapes, absorbed bf16 agreed on 95.4% of 3,200 decisions. Algebraic equivalence in real arithmetic does not guarantee identical generated text.
 
 ## Repeat with external weights

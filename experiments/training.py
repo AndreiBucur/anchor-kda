@@ -30,7 +30,33 @@ def plan():
     }
 
 
+_VALID_VARIANTS = frozenset(
+    {
+        "base",
+        "signed",
+        "detached",
+        "static",
+        "convex",
+        "half_tanh",
+        "rectified",
+        "positive",
+        "logn",
+        "signed_logn",
+        "signed_hh",
+        "signed_logn_hh",
+    }
+)
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    tmp = path.with_name(f".{path.name}.tmp.{time.monotonic_ns()}")
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
 def matched_model(name, seed, cfg, dry):
+    if name not in _VALID_VARIANTS:
+        raise ValueError(f"Unknown matched variant {name!r}; expected one of {sorted(_VALID_VARIANTS)}")
     overrides = dict(
         detach_v0=name == "detached",
         use_householder=name.endswith("_hh"),
@@ -169,10 +195,27 @@ def train(
             )
             init_sha = ck["shared_sha256"]
         previous, elapsed = ck["step"], ck["wall_s"]
-        if not isinstance(previous, int) or previous < 1:
+        if isinstance(previous, bool) or not isinstance(previous, int) or previous < 1:
             raise ValueError("Invalid checkpoint step")
         if previous >= end:
             raise ValueError("Requested prefix already reached")
+        if control is not None:
+            for expected_step_key in (previous + 1, end):
+                parent = control.get(expected_step_key)
+                if parent is None:
+                    raise ValueError(f"Missing control record for step {expected_step_key}")
+                if parent.get("branch") is not None:
+                    raise ValueError(f"Control record at step {expected_step_key} is itself a branch")
+                if (
+                    parent.get("tag") != tag
+                    or parent.get("seed") != seed
+                    or parent.get("variant") != name
+                    or parent.get("initial_rule") != initial_rule
+                    or parent.get("shared_sha256") != init_sha
+                    or parent.get("data_sha256") != data_sha
+                    or parent.get("inputs") != inputs
+                ):
+                    raise ValueError(f"Incompatible control record at step {expected_step_key}")
         model.load_state_dict(ck["model"])
         opt.adam.load_state_dict(ck["adam"])
         for dst, src in zip(opt.bufs, ck["muon"], strict=True):
@@ -267,10 +310,11 @@ def train(
                     if not getattr(evaluate, "with_step", False)
                     else evaluate(model, device, step)
                 )
-                (folder / f"dev{step}.json").write_text(json.dumps(dev, allow_nan=False))
                 record["dev"] = dev["means"]
             if control is not None and step in (previous + 1, end):
                 compare_control(record, control[step], first=(step == previous + 1))
+            if check_dev:
+                _atomic_write_text(folder / f"dev{step}.json", json.dumps(dev, allow_nan=False))
             print(json.dumps(record), flush=True)
             with (folder / "progress.jsonl").open("a") as out:
                 print(json.dumps(record), file=out)
@@ -284,7 +328,7 @@ def train(
                 if json.loads(signature.read_text()) != expected:
                     raise RuntimeError(f"Matched prefix mismatch for {tag} at step {step}")
             else:
-                signature.write_text(json.dumps(expected))
+                _atomic_write_text(signature, json.dumps(expected))
             payload = dict(
                 **record,
                 arch="nexus7_kda",
@@ -307,17 +351,25 @@ def train(
                 if step in snapshots:
                     destinations.append(folder / f"snapshot{step}.pt")
                 for destination in destinations:
-                    torch.save(payload, destination.with_suffix(".tmp"))
-                    destination.with_suffix(".tmp").replace(destination)
+                    tmp = destination.with_suffix(".tmp")
+                    torch.save(payload, tmp)
+                    tmp.replace(destination)
             else:
-                torch.save(payload, folder / f"step{step}.pt")
+                destination = folder / f"step{step}.pt"
+                tmp = destination.with_suffix(".tmp")
+                torch.save(payload, tmp)
+                tmp.replace(destination)
 
 
 def compare_control(record, control, *, first):
     """Match a branch to its uninterrupted parent, including the first forward pass."""
+    if control.get("branch") is not None:
+        raise ValueError(f"Control record at step {record['step']} is itself a branch")
     for key in (
         "step",
         "tag",
+        "variant",
+        "initial_rule",
         "seed",
         "batch_sha256",
         "shared_sha256",

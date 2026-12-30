@@ -145,6 +145,8 @@ def analyze_model_on_windows(
                     x, _ = blk.forward_parallel(x)
                 continue
 
+            if getattr(blk, "use_novelty", False) or getattr(blk, "use_novelty_alpha", False):
+                raise ValueError("v0_mechanism_200m does not support novelty-gated blocks")
             B, L, _ = x.shape
             H = blk.n_heads
             st = blk.init_state(B, device)
@@ -211,8 +213,8 @@ def analyze_model_on_windows(
                     # Per-token correlation between gate g_t and raw alignment cos(v_raw_t, v0_t)
                     g_flat = g_f.reshape(-1)
                     c_flat = raw_cos.reshape(-1)
-                    g_std = float(g_flat.std().item())
-                    c_std = float(c_flat.std().item())
+                    g_std = float(g_flat.std(unbiased=False).item())
+                    c_std = float(c_flat.std(unbiased=False).item())
                     if g_std > 1e-7 and c_std > 1e-7:
                         corr = float(((g_flat - g_flat.mean()) * (c_flat - c_flat.mean())).mean().item() / (g_std * c_std))
                     else:
@@ -274,7 +276,7 @@ def _load_200m_checkpoint(run_dir: str, tag: str, fname: str, expected_sha: str 
     h = hashlib.sha256()
     if str(path).endswith(".zst"):
         with io.BytesIO() as buf:
-            with subprocess.Popen(["zstd", "-qdc", str(path)], stdout=subprocess.PIPE) as proc:
+            with subprocess.Popen(["zstd", "-qdc", "--", str(path)], stdout=subprocess.PIPE) as proc:
                 if not (proc.stdout is not None):
                     raise ValueError('Check failed: proc.stdout is not None')
                 while chunk := proc.stdout.read(4 << 20):
@@ -428,14 +430,41 @@ def verify(report_path: Path = OUT_PATH) -> dict[str, Any]:
     optb = json.loads((PAPER / "option_b_results.json").read_text(encoding="utf-8"))
     if not (report["meta"]["hold200_sha256"] == optb["meta"]["holdout_sha256"]):
         raise ValueError('Check failed: report["meta"]["hold200_sha256"] == optb["meta"]["holdout_sha256"]')
+    deep_keys = (
+        "raw_v0_cos",
+        "mixed_v0_cos",
+        "gate_mean",
+        "gate_abs_mean",
+        "gate_neg_frac",
+        "cross_term",
+        "energy_ratio",
+        "gate_rawcos_corr",
+    )
     for arm, data in report["arms"].items():
         for sd in ("42", "137", "2026"):
-            if not (sd in data["seeds"]):
+            if sd not in data["seeds"]:
                 raise ValueError(f"Missing seed {sd} in {arm}")
-        for k in ("v0_rms", "v0_eff_rank", "v0_token_cos", "v0_cos_vs_baseline"):
+            srow = data["seeds"][sd]
+            by_layer = srow["by_layer"]
+            if len(by_layer) != 8:
+                raise ValueError(f"Expected 8 deeper KDA layers for {arm} s{sd}, got {len(by_layer)}")
+            for dk in deep_keys:
+                layer_mean = float(np.mean([by_layer[li][dk] for li in by_layer]))
+                if abs(layer_mean - srow["deeper_mean"][dk]) >= 1e-5:
+                    raise ValueError(f"Layer mean mismatch {arm}.s{sd}.{dk}")
+        for k, tol in (
+            ("v0_rms", 1e-5),
+            ("v0_eff_rank", 1e-4),
+            ("v0_token_cos", 1e-5),
+            ("v0_cos_vs_baseline", 1e-5),
+        ):
             re_m = float(np.mean([data["seeds"][s][k] for s in ("42", "137", "2026")]))
-            if not (abs(re_m - data["mean_3seed"][k]) < 2e-4):
+            if abs(re_m - data["mean_3seed"][k]) >= tol:
                 raise ValueError(f"Mismatch {arm}.{k}")
+        for dk in deep_keys:
+            re_d = float(np.mean([data["seeds"][s]["deeper_mean"][dk] for s in ("42", "137", "2026")]))
+            if abs(re_d - data["mean_3seed"]["deeper_mean"][dk]) >= 1e-5:
+                raise ValueError(f"Mismatch {arm}.deeper_mean.{dk}")
     print(f"[PASS] Verified {report_path}")
     return report
 

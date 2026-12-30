@@ -344,7 +344,7 @@ def extract_pdf_text(pdf_path: Path) -> list[str] | None:
     pdftotext = shutil.which("pdftotext")
     if pdftotext:
         proc = subprocess.run(
-            [pdftotext, str(pdf_path), "-"],
+            [pdftotext, "--", str(pdf_path), "-"],
             capture_output=True, text=True, check=False,
         )
         if proc.returncode == 0 and proc.stdout:
@@ -487,6 +487,10 @@ def lint_paper(tex: str, bib_text: str) -> list[str]:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-pdf", action="store_true",
+                        help="Also audit paper/anchor_kda.pdf when a PDF text extractor is installed.")
+    parser.add_argument("--require-pdf-extractor", action="store_true",
+                        help="Fail if --check-pdf is passed and neither swift/PDFKit nor pdftotext is installed.")
     parser.add_argument("--check-build", action="store_true",
                         help="Also extract arxiv_anchor_kda.tar.gz, compile cleanly, and audit logs/PDF.")
     args = parser.parse_args(argv)
@@ -496,11 +500,18 @@ def main(argv: list[str] | None = None) -> None:
     errors = lint_paper(tex, bib)
     if args.check_build:
         errors.extend(check_tarball_and_build(PAPER / "arxiv_anchor_kda.tar.gz", PAPER / "anchor_kda.pdf"))
+    elif args.check_pdf:
+        errors.extend(check_pdf(PAPER / "anchor_kda.pdf", require_extractor=args.require_pdf_extractor))
 
     if errors:
         joined = "\n  - ".join(errors)
         raise SystemExit(f"[FAIL] Paper lint found {len(errors)} issue(s):\n  - {joined}")
-    scope = "TeX, BibTeX, disclosures, abstract, clean tarball build, and PDF" if args.check_build else "TeX, BibTeX, disclosures, and abstract"
+    if args.check_build:
+        scope = "TeX, BibTeX, disclosures, abstract, clean tarball build, and PDF"
+    elif args.check_pdf:
+        scope = "TeX, BibTeX, disclosures, abstract, and PDF"
+    else:
+        scope = "TeX, BibTeX, disclosures, and abstract"
     print(f"[PASS] Paper quality lint ({scope}).")
 
 

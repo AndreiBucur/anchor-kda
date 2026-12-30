@@ -1,4 +1,5 @@
 """Build the Paper 1 source archive and a small offline reviewer package."""
+import argparse
 import hashlib
 from pathlib import Path
 import subprocess
@@ -28,7 +29,7 @@ REVIEW = [
 ]
 GUIDE = """# AnchorKDA review materials
 
-Start with [the paper](paper/anchor_kda.pdf). Pages 1–7 cover the matched training
+Start with [the paper](paper/anchor_kda.pdf). Pages 1–8 cover the matched training
 experiment, alternative interpretations, scope, and disclosures, followed by
 references and appendices preserving the earlier bundled runs and decode checks.
 
@@ -115,9 +116,20 @@ def build():
                 hashes.append(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
             archive.writestr("SHA256SUMS", "".join(hashes))
         check = work / "review"
+        check.mkdir()
+        check_root = check.resolve()
         with zipfile.ZipFile(review) as archive:
-            archive.extractall(check)
-        for args in (["verify_tables.py"], ["lint_paper.py"], ["trajectory.py", "--verify"], ["audit_tier_a.py"]):
+            for member in archive.infolist():
+                target = (check_root / member.filename).resolve()
+                if not target.is_relative_to(check_root):
+                    raise ValueError(f"Unsafe zip member path: {member.filename}")
+            archive.extractall(check_root)
+        for args in (
+            ["verify_tables.py"],
+            ["lint_paper.py", "--check-pdf"],
+            ["trajectory.py", "--verify"],
+            ["audit_tier_a.py"],
+        ):
             subprocess.run([sys.executable, "-B", "-O", "paper/" + args[0], *args[1:]], cwd=check, check=True)
         (ROOT / "output").mkdir(exist_ok=True)
         for path, dest in ((src / "anchor_kda.pdf", PAPER), (source, PAPER), (review, ROOT / "output")):
@@ -126,5 +138,10 @@ def build():
             print(target)
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    argparse.ArgumentParser(description=__doc__).parse_args(argv)
     build()
+
+
+if __name__ == "__main__":
+    main()

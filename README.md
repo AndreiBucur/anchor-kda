@@ -62,7 +62,7 @@ Use `variant="detached"` or `"baseline"` for the two controls. The older `create
 
 - **Gradient direction.** In 153-update continuations from two seeds at two checkpoints each, restoring the full gradient’s direction helped in all four comparisons. Matching its norm alone did not. The intervention preserved one norm per microbatch, and each branch inherited the optimizer state of its starting model. The intervention controls an activation gradient. Parameter updates can still differ. [Measurements](paper/results/continuation_results.json)
 - **Long context.** Lower 16K loss did not establish better use of distant information. The validation-only panel contained 18 Python and seven English documents. Exact retrieval remained near zero. [Document scores](paper/results/clean_validation_16k.json) · [Retrieval](paper/results/swla_niah_200m_signed.json)
-- **Transfer.** Signed reuse beat baseline in five of twelve small-model comparisons. [Transfer study](paper/archive_probes/TRANSFER_RESULTS.md)
+- **Transfer.** Signed reuse beat baseline in five of twelve small-model comparisons, and enabling direct feedback from the start hurt relative to Detached in all six hybrid Muon+AdamW comparisons. [Transfer study](paper/archive_probes/TRANSFER_RESULTS.md)
 - **Inference.** On an NVIDIA L4 at batch 16 and 16K, absorbed decoding made the earlier 164M Anchor bundle 4.69× faster than its own eager decoder. The optimized Kimi baseline remained faster. The benchmark excludes long-context prefill. [Protocol, memory and numerical agreement](benchmarks/BENCHMARK_L4.md)
 
 ## Verify the paper

@@ -44,3 +44,22 @@ def test_primary_uncertainty_is_verified():
     tex = (audit.REPO / "paper/anchor_kda.tex").read_text()
     with pytest.raises(ValueError, match="Main 200M"):
         audit.verify_paper(tex.replace("-0.01783", "-0.01784", 1))
+
+
+def test_a4_entropy_and_rope_lambada_mutations_caught(tmp_path):
+    from paper import audit_tier_a, rope_tf_1b
+
+    tier = audit._load("paper/tier_a_results.json")
+    first_model = next(iter(tier["a2_a4_a5"]["models"].values()))
+    first_layer = next(iter(first_model["a4_attention_entropy"]["full"].values()))
+    first_pos = next(iter(first_layer.values()))
+    first_pos["mean_entropy"] = -1.0
+    with pytest.raises(ValueError, match="mean_entropy"):
+        audit_tier_a.verify(tier)
+
+    rope = audit._load("paper/rope_tf_1b.json")
+    rope["zeroshot"]["lambada_full"]["word_ppl"] = 99999.0
+    bad = tmp_path / "rope.json"
+    bad.write_text(json.dumps(rope))
+    with pytest.raises(ValueError, match="word_ppl"):
+        rope_tf_1b.verify(bad)

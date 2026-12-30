@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -104,6 +105,24 @@ def verify(path: Path = OUT_PATH) -> dict[str, Any]:
         raise ValueError('Check failed: d["gold_eval_yarn"]["code_bpb"]["16384"]["val_bpb"] < d["gold_eval_native_rope"]["code_bpb"]["16384"]["val_bpb"]')
     if not (d["zeroshot"]["lambada_full"]["n_items"] == 5153):
         raise ValueError('Check failed: d["zeroshot"]["lambada_full"]["n_items"] == 5153')
+    lam = d["zeroshot"]["lambada_full"]
+    n_items = lam["n_items"]
+    acc = lam["exact_acc"]
+    hits = lam["hits"] if "hits" in lam else round(acc * n_items)
+    if not (0 <= hits <= n_items and abs(acc - hits / n_items) <= 5.01e-5):
+        raise ValueError("LAMBADA exact_acc disagrees with hits in rope_tf_1b")
+    if not (lam["word_ppl"] > 1.0 and abs(math.log(lam["word_ppl"]) - lam["word_nll"]) <= 5.01e-5):
+        raise ValueError("LAMBADA word_ppl disagrees with word_nll in rope_tf_1b")
+    if "exact_acc_se" in lam:
+        exp_se = math.sqrt(acc * (1.0 - acc) / n_items)
+        if abs(lam["exact_acc_se"] - exp_se) > 5.01e-5:
+            raise ValueError("LAMBADA exact_acc_se disagrees with binomial SE in rope_tf_1b")
+    for mode in ("native_rope", "yarn_auto"):
+        for dom in ("code", "eng"):
+            sec = d["clean_single_doc_16k"][mode][dom]
+            exp_drift = sec["by_len"]["16384"]["mean_bpb"] - sec["by_len"]["1024"]["mean_bpb"]
+            if abs(sec["drift_1k_to_16k"] - exp_drift) >= 2e-6:
+                raise ValueError(f"drift_1k_to_16k mismatch for {mode}.{dom}")
     print(f"[PASS] Verified {path}")
     return d
 

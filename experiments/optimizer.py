@@ -7,9 +7,10 @@ import torch.nn as nn
 
 
 def zeropower_via_newtonschulz5(G: torch.Tensor, steps: int = 5) -> torch.Tensor:
-    """5-step quintic Newton-Schulz iteration for orthogonalizing 2D gradient momentum (Keller Jordan Muon).
+    """5-step quintic Newton-Schulz iteration for orthogonalizing 2D gradient momentum.
 
-    Runs in float32 on MPS/CPU for maximum numerical stability (bf16 on H100 CUDA).
+    Adapted from Keller Jordan's Muon (https://kellerjordan.github.io/posts/muon/, MIT).
+    Runs in float32 across devices for numerical stability and casts back to G.dtype.
     """
     if G.ndim != 2:
         raise ValueError("Muon requires a matrix gradient")

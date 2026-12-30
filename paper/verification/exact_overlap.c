@@ -15,9 +15,11 @@ static uint64_t advance(uint64_t state, const uint16_t *tokens, int32_t i,
 
 int scan(const uint16_t *train, int32_t n, const uint16_t *query, int32_t m,
          int32_t width, int32_t *result) {
+    if (width <= 0 || n < 0 || m < 0) return 1;
+    if (m == 0 || n < width || m < width) return 0;
     int32_t *index = calloc(1 << 22, sizeof(*index));
-    int32_t *next = calloc(m, sizeof(*next));
-    uint64_t *hash = calloc(m, sizeof(*hash));
+    int32_t *next = calloc((size_t)m, sizeof(*next));
+    uint64_t *hash = calloc((size_t)m, sizeof(*hash));
     int status = 1;
     if (!index || !next || !hash) goto done;
     uint64_t power = 1, rolling = 0;

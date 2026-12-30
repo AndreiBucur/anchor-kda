@@ -7,6 +7,7 @@ different supplemental split. Its reported zeros do not certify its rows.
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import hashlib
 import math
@@ -228,6 +229,10 @@ def _forward_logits(
     yarn_mode: str = "none",
     train_len: int = 1024,
 ) -> torch.Tensor:
+    if logn_mode not in ("native", "ssmax_1.0"):
+        raise ValueError(f"Unsupported logn_mode: {logn_mode!r}")
+    if yarn_mode not in ("none", "auto"):
+        raise ValueError(f"Unsupported yarn_mode: {yarn_mode!r}")
     L = x.size(1)
     if yarn_mode == "auto" and hasattr(model, "set_yarn_scale"):
         model.set_yarn_scale(max(1.0, float(L) / float(train_len)))
@@ -263,12 +268,16 @@ def eval_clean_single_doc(
     """
     if not eval_lens or not 0 < target_len <= min(eval_lens):
         raise ValueError("Require at least one context and a positive target length within every context")
+    if logn_mode not in ("native", "ssmax_1.0"):
+        raise ValueError(f"Unsupported logn_mode: {logn_mode!r}")
+    if yarn_mode not in ("none", "auto"):
+        raise ValueError(f"Unsupported yarn_mode: {yarn_mode!r}")
     model.eval()
     enc = tiktoken.get_encoding("gpt2") if use_gpt2_bytes else None
     amp_ctx = (
         torch.amp.autocast(device_type=device.type, dtype=amp_dtype)
         if amp_dtype is not None
-        else torch.amp.autocast(device_type="cpu", enabled=False)
+        else contextlib.nullcontext()
     )
 
     out: dict[str, Any] = {}

@@ -98,6 +98,14 @@ def test_bad_denominator_and_exact_p_are_rejected():
     ("-0.011412,+0.003923", "-0.003923,+0.011412", "Factorial contrasts"),
     ("-0.015184,-0.000689", "+0.000689,+0.015184", "Factorial contrasts"),
     ("-0.03434", "-0.01545", "Factorial contrasts"),
+    ("0.00131", "0.00231", "Gradient switch interpretation"),
+    ("-0.0485,-0.0214", "-0.0214,-0.0485", "16K context prose"),
+    ("+0.00180,-0.00242", "-0.00180,+0.00242", "4K prefix replacement limits"),
+    ("1.83 nats", "1.93 nats", "16K retrieval prose"),
+    ("r=-0.964", "r=-0.954", "Effective rank correlations"),
+    ("3.42 and 3.57", "3.42 and 3.67", "LAMBADA repetition prose"),
+    ("52.7 MiB", "52.6 MiB", "L4 timing and memory prose"),
+    ("95.4\\%", "94.4\\%", "L4 numerical agreement prose"),
 ])
 def test_reported_contrast_direction(tex, before, after, where):
     assert before in tex

@@ -13,6 +13,7 @@ from anchor_kda.core import (
     BaseArchitecture,
     RMSNorm,
     _middle_hybrid_attn_indices,
+    l2_normalize,
     masked_ce_loss,
 )
 from anchor_kda.ops import fast_causal_conv4
@@ -103,6 +104,10 @@ def fast_chunkwise_kda(
         beta:  [B, H, L]       (per-head write rate in (0, 2))
         S0:    [B, H, d_k, d_v]
     """
+    if q.size(2) == 0:
+        raise ValueError("Expected at least one token")
+    if chunk_size <= 0:
+        raise ValueError(f"chunk_size must be positive, got {chunk_size}")
     if _try_fla_chunk_kda is not None and q.is_cuda:
         fla_out = _try_fla_chunk_kda(q, k, v, alpha, beta, S0)
         if fla_out is not None:
@@ -117,13 +122,14 @@ def _kda_fallback(q, k, v, alpha, beta, S0, chunk_size):
     B, H, L, d_k = q.shape
     d_v = v.size(-1)
     orig_dtype = v.dtype
+    work_dtype = torch.float64 if orig_dtype == torch.float64 else torch.float32
     BH = B * H
-    qf = q.float().reshape(BH, L, d_k)
-    kf = k.float().reshape(BH, L, d_k)
-    vf = v.float().reshape(BH, L, d_v)
-    gf = torch.log(alpha.float().clamp(min=1e-4, max=1.0 - 1e-6)).reshape(BH, L, d_k)
-    bf = beta.float().reshape(BH, L)
-    S = S0.float().reshape(BH, d_k, d_v)
+    qf = q.to(work_dtype).reshape(BH, L, d_k)
+    kf = k.to(work_dtype).reshape(BH, L, d_k)
+    vf = v.to(work_dtype).reshape(BH, L, d_v)
+    gf = torch.log(alpha.to(work_dtype).clamp(min=1e-4, max=1.0 - 1e-6)).reshape(BH, L, d_k)
+    bf = beta.to(work_dtype).reshape(BH, L)
+    S = S0.to(work_dtype).reshape(BH, d_k, d_v)
 
     C = chunk_size
     pad = (C - (L % C)) % C
@@ -150,7 +156,7 @@ def _kda_fallback(q, k, v, alpha, beta, S0, chunk_size):
     G = torch.cumsum(gc, dim=1)  # [N, C, d_k] <= 0
     exp_G = torch.exp(G)
 
-    eye4, tril_4d, strict_tril = _get_kda_masks(C, q.device, torch.float32)
+    eye4, tril_4d, strict_tril = _get_kda_masks(C, q.device, work_dtype)
 
     diff_G = (G.unsqueeze(2) - G.unsqueeze(1)).clamp(max=0.0)
     D = torch.exp(diff_G) * tril_4d  # [N, C, C, d_k]
@@ -208,6 +214,8 @@ class KimiKDABlock(nn.Module):
         self.n_heads = n_heads
         self.d_k = d_k
         self.d_v = d_v
+        if chunk_size <= 0:
+            raise ValueError(f"chunk_size must be positive, got {chunk_size}")
         self.chunk_size = chunk_size
         self.k_total = n_heads * d_k
         self.v_total = n_heads * d_v
@@ -256,12 +264,23 @@ class KimiKDABlock(nn.Module):
         conv_buf = torch.zeros(batch_size, 2 * self.k_total + self.v_total, 3, device=device)
         return (S, conv_buf)
 
+    def forward(
+        self,
+        x: torch.Tensor,
+        state: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
+    ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor]]:
+        if state is None:
+            state = self.init_state(x.size(0), x.device)
+        return self.forward_parallel(x, state)
+
     def forward_parallel(
         self,
         x: torch.Tensor,
         state: tuple[torch.Tensor, torch.Tensor],
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor]]:
         B, L, _ = x.shape
+        if L == 0:
+            raise ValueError("Expected at least one token")
         H = self.n_heads
         S, conv_buf = state
         h = self.norm1(x)
@@ -272,8 +291,8 @@ class KimiKDABlock(nn.Module):
         qkv, new_conv_buf = fast_causal_conv4(qkv_raw, conv_buf, self.conv_w, self.conv_b)
 
         q, k, v = torch.split(qkv, [self.k_total, self.k_total, self.v_total], dim=-1)
-        q = F.normalize(q.view(B, L, H, self.d_k), dim=-1, eps=1e-6).transpose(1, 2)
-        k = F.normalize(k.view(B, L, H, self.d_k), dim=-1, eps=1e-6).transpose(1, 2)
+        q = l2_normalize(q.view(B, L, H, self.d_k), eps=1e-6).transpose(1, 2)
+        k = l2_normalize(k.view(B, L, H, self.d_k), eps=1e-6).transpose(1, 2)
         v = v.view(B, L, H, self.d_v).transpose(1, 2)
 
         alpha = (
@@ -313,24 +332,34 @@ class KimiKDABlock(nn.Module):
         new_conv_buf = win[:, :, 1:]
 
         q, k, v = torch.split(qkv, [self.k_total, self.k_total, self.v_total], dim=-1)
-        q = F.normalize(q.view(B, H, self.d_k), dim=-1, eps=1e-6)
-        k = F.normalize(k.view(B, H, self.d_k), dim=-1, eps=1e-6)
+        q = l2_normalize(q.view(B, H, self.d_k), eps=1e-6)
+        k = l2_normalize(k.view(B, H, self.d_k), eps=1e-6)
         v = v.view(B, H, self.d_v)
 
-        alpha = (
-            torch.sigmoid(self.gates_proj_a_up(F.silu(self.gates_proj_a_down(h))))
-            .view(B, H, self.d_k, 1)
-            .clamp(min=1e-4, max=1.0 - 1e-6)
+        alpha_raw = torch.sigmoid(self.gates_proj_a_up(F.silu(self.gates_proj_a_down(h)))).view(
+            B, H, self.d_k, 1
         )
         beta = torch.sigmoid(self.gates_proj_beta(h)).view(B, H, 1)
 
-        if S.dtype != q.dtype:
-            S = S.to(q.dtype)
-        S_dec = alpha * S
-        v_old = torch.einsum("bhkd,bhk->bhd", S_dec, k)
-        S_new = S_dec + torch.einsum("bhk,bhd->bhkd", k, beta * (v - v_old))
-
-        o = torch.einsum("bhkd,bhk->bhd", S_new, q)
+        orig_dtype = v.dtype
+        if orig_dtype in (torch.float16, torch.bfloat16):
+            with torch.autocast(device_type=v.device.type, enabled=False):
+                alpha = alpha_raw.float().clamp(min=1e-4, max=1.0 - 1e-6)
+                S_dec = alpha * S.float()
+                kf, vf, qf, bf = k.float(), v.float(), q.float(), beta.float()
+                v_old = torch.einsum("bhkd,bhk->bhd", S_dec, kf)
+                S_new_f = S_dec + torch.einsum("bhk,bhd->bhkd", kf, bf * (vf - v_old))
+                o = torch.einsum("bhkd,bhk->bhd", S_new_f, qf).to(orig_dtype)
+                S_new = S_new_f.to(orig_dtype)
+        else:
+            with torch.autocast(device_type=v.device.type, enabled=False):
+                alpha = alpha_raw.clamp(min=1e-4, max=1.0 - 1e-6)
+                if S.dtype != q.dtype:
+                    S = S.to(q.dtype)
+                S_dec = alpha * S
+                v_old = torch.einsum("bhkd,bhk->bhd", S_dec, k)
+                S_new = S_dec + torch.einsum("bhk,bhd->bhkd", k, beta * (v - v_old))
+                o = torch.einsum("bhkd,bhk->bhd", S_new, q)
         o = self.head_norm(o).reshape(B, self.v_total) * torch.sigmoid(self.g_out(h))
         x = x + self.out_proj(o)
 
@@ -357,6 +386,8 @@ class MLABlock(nn.Module):
         ffn_mult: float = 8.0 / 3.0,
     ):
         super().__init__()
+        if n_heads <= 0 or d_model % n_heads != 0:
+            raise ValueError(f"d_model ({d_model}) must be divisible by positive n_heads ({n_heads})")
         self.d_model = d_model
         self.n_heads = n_heads
         self.d_head = d_model // n_heads
@@ -417,6 +448,8 @@ class MLABlock(nn.Module):
         x = x + self.w_down(F.silu(self.w_gate(h2)) * self.w_up(h2))
         return x, c_kv
 
+    forward = forward_parallel
+
     def forward_step(
         self, x: torch.Tensor, kv_cache: Optional[torch.Tensor]
     ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -427,7 +460,11 @@ class MLABlock(nn.Module):
 
         q = self.q_norm(self._project_q(h).view(B, 1, H, dh)).transpose(1, 2)
         c_new = self.norm_kv(self.w_dkv(h))  # [B, 1, d_kv_latent]
-        c_kv = c_new if kv_cache is None else torch.cat([kv_cache, c_new], dim=1)
+        c_kv = (
+            c_new
+            if kv_cache is None
+            else torch.cat([kv_cache.to(c_new.dtype), c_new], dim=1)
+        )
         T = c_kv.size(1)
 
         k = self.k_norm(self.w_uk(c_kv).view(B, T, H, dh)).transpose(1, 2)
@@ -572,7 +609,7 @@ class DeepSeekMLA(BaseArchitecture):
         n_heads = int(cfg.extra.get("n_heads", 4))
         d_kv_latent = int(cfg.extra.get("d_kv_latent", max(32, d // 2)))
         d_q_latent = int(cfg.extra.get("d_q_latent", max(32, (3 * d) // 4)))
-        # Match ~1.35M param count at d=128, 4L, V=4096 fairly against NEXUS-5 / GDN / KDA
+        # Parameter-matched FFN width for small reference models
         ffn_mult = float(cfg.extra.get("ffn_mult", 3.0))
 
         self.d = d

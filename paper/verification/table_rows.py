@@ -290,7 +290,7 @@ def factorial(data, main):
 
 
 def mechanism(data, convex):
-    names = ("Baseline KDA", "Detached", r"Static (\tanh b)", "RWKV-7 Convex", "half_tanh", r"Signed (\tanh)")
+    names = ("Baseline KDA", "Detached", r"Static (\tanh b)", "RWKV-7 Convex", "Nonnegative", r"Signed (\tanh)")
     for arm, label in zip(ARMS, names, strict=True):
         m = (convex["three_seed_mean"]["v0_mechanism"] if arm == "convex"
              else data["arms"][arm]["mean_3seed"])

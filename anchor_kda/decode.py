@@ -9,7 +9,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from anchor_kda.core import inverse_rms
+from anchor_kda.core import inverse_rms, l2_normalize
 from anchor_kda.core import rms_norm as _rms_norm
 from anchor_kda.kda import KimiKDABlock, KimiKDAHybrid, MLABlock
 from anchor_kda.layers import NEXUS7KDA, LogNMLABlock, NEXUS7KDABlock
@@ -130,8 +130,8 @@ class _FastKDABlock:
         qkv = F.silu(qkv_pre)
 
         q, k, v_raw = torch.split(qkv, [self.k_total, self.k_total, self.v_total], dim=-1)
-        q = F.normalize(q.view(B, H, self.d_k), dim=-1, eps=1e-6)
-        k = F.normalize(k.view(B, H, self.d_k), dim=-1, eps=1e-6)
+        q = l2_normalize(q.view(B, H, self.d_k), eps=1e-6)
+        k = l2_normalize(k.view(B, H, self.d_k), eps=1e-6)
         v_raw = v_raw.view(B, H, self.d_v)
 
         if self.use_gated_v0 and v0 is not None:
@@ -159,6 +159,8 @@ class _FastKDABlock:
         alpha_logit = F.linear(F.silu(a_down), self.a_up_w, self.a_up_b).view(B, H, self.d_k)
         if self.use_novelty or self.use_novelty_alpha:
             k_prev = state["k_prev"]
+            if k_prev is None:
+                raise ValueError("Novelty modulation requires a previous key in the state")
             if k_prev.dtype != k.dtype:
                 k_prev = k_prev.to(k.dtype)
             nov = torch.tanh(1.0 - (k * k_prev).sum(dim=-1))
@@ -172,23 +174,39 @@ class _FastKDABlock:
                     alpha_logit.dtype
                 ) * nov.unsqueeze(-1).to(alpha_logit.dtype)
 
-        alpha = torch.sigmoid(alpha_logit).clamp(min=1e-4, max=1.0 - 1e-6).unsqueeze(-1)
         beta = (
             2.0 * torch.sigmoid(beta_logit) if self.use_householder else torch.sigmoid(beta_logit)
         ).unsqueeze(-1)
 
         S = state["S"]
-        if S.dtype != v.dtype:
-            S = S.to(v.dtype)
-            state["S"] = S
-        S.mul_(alpha)
+        orig_dtype = v.dtype
         BH = B * H
-        S3 = S.view(BH, self.d_k, self.d_v)
-        v_old = torch.bmm(k.view(BH, 1, self.d_k), S3).view(B, H, self.d_v)
-        delta = beta * (v - v_old)
-        S.add_(k.unsqueeze(-1) * delta.unsqueeze(-2))
-
-        o = torch.bmm(q.view(BH, 1, self.d_k), S3).view(B, H, self.d_v)
+        if orig_dtype in (torch.float16, torch.bfloat16):
+            with torch.autocast(device_type=v.device.type, enabled=False):
+                alpha = torch.sigmoid(alpha_logit.float()).clamp(min=1e-4, max=1.0 - 1e-6).unsqueeze(-1)
+                S_f = S.float() * alpha
+                kf, vf, qf, bf = k.float(), v.float(), q.float(), beta.float()
+                S3 = S_f.view(BH, self.d_k, self.d_v)
+                v_old = torch.bmm(kf.view(BH, 1, self.d_k), S3).view(B, H, self.d_v)
+                delta = bf * (vf - v_old)
+                S_f.add_(kf.unsqueeze(-1) * delta.unsqueeze(-2))
+                o = torch.bmm(qf.view(BH, 1, self.d_k), S3).view(B, H, self.d_v).to(orig_dtype)
+                if S.dtype != orig_dtype:
+                    state["S"] = S_f.to(orig_dtype)
+                else:
+                    S.copy_(S_f.to(orig_dtype))
+        else:
+            with torch.autocast(device_type=v.device.type, enabled=False):
+                alpha = torch.sigmoid(alpha_logit).clamp(min=1e-4, max=1.0 - 1e-6).unsqueeze(-1)
+                if S.dtype != orig_dtype:
+                    S = S.to(orig_dtype)
+                    state["S"] = S
+                S.mul_(alpha)
+                S3 = S.view(BH, self.d_k, self.d_v)
+                v_old = torch.bmm(k.view(BH, 1, self.d_k), S3).view(B, H, self.d_v)
+                delta = beta * (v - v_old)
+                S.add_(k.unsqueeze(-1) * delta.unsqueeze(-2))
+                o = torch.bmm(q.view(BH, 1, self.d_k), S3).view(B, H, self.d_v)
         o = _rms_norm(o, self.head_norm_w, self.head_norm_eps).reshape(
             B, self.v_total
         ) * torch.sigmoid(g_out_raw)
@@ -239,6 +257,10 @@ class _FastMLABlock:
         if self.use_x0_skip:
             self.x0_scale = blk.x0_scale.detach()
 
+        if getattr(blk, "d_q_latent", None) is not None:
+            raise NotImplementedError(
+                "FastKDADecoder does not support compressed query latents (d_q_latent)"
+            )
         proj_list: list[nn.Linear] = [blk.w_q, blk.w_dkv]
         self.splits = [self.d_model, self.d_kv_latent]
         if self.use_output_gate:
@@ -250,16 +272,22 @@ class _FastMLABlock:
         self.w_uv_w = blk.w_uv.weight.detach()
         self.out_w = blk.out_proj.weight.detach()
 
-        # Precompute per-head absorbed matrices:
+        # Precompute per-head absorbed matrices only when absorption is enabled:
         # w_uk_gamma[h] = diag(k_norm_w) @ W_{uk,h} -> [H, dh, d_c]
         # w_uv_heads_t[h] = W_{uv,h}^T               -> [H, d_c, dh]
-        w_uk_h = self.w_uk_w.view(self.n_heads, self.d_head, self.d_kv_latent)
-        self.w_uk_gamma = (w_uk_h * self.k_norm_w.view(1, self.d_head, 1)).contiguous()
-        self.w_uv_heads_t = (
-            self.w_uv_w.view(self.n_heads, self.d_head, self.d_kv_latent)
-            .transpose(1, 2)
-            .contiguous()
-        )
+        if self.absorb_mla:
+            w_uk_h = self.w_uk_w.view(self.n_heads, self.d_head, self.d_kv_latent)
+            self.w_uk_gamma: Optional[torch.Tensor] = (
+                w_uk_h * self.k_norm_w.view(1, self.d_head, 1)
+            ).contiguous()
+            self.w_uv_heads_t: Optional[torch.Tensor] = (
+                self.w_uv_w.view(self.n_heads, self.d_head, self.d_kv_latent)
+                .transpose(1, 2)
+                .contiguous()
+            )
+        else:
+            self.w_uk_gamma = None
+            self.w_uv_heads_t = None
 
         self.ffn_wu_w, _ = _cat_linear([blk.w_gate, blk.w_up])
         self.ffn_hidden = blk.w_gate.out_features
@@ -268,8 +296,18 @@ class _FastMLABlock:
     def _compute_k_inv_rms(self, c_kv: torch.Tensor) -> torch.Tensor:
         """Compute per-head inverse RMS s_{h,j} for `c_kv` [B, T, d_c] -> contiguous [B, T, H]."""
         B, T, _ = c_kv.shape
-        u = F.linear(c_kv, self.w_uk_w).view(B, T, self.n_heads, self.d_head)
-        return inverse_rms(u, self.k_norm_eps).squeeze(-1).to(u.dtype).contiguous()
+        chunk = 1024
+        if T <= chunk:
+            u = F.linear(c_kv, self.w_uk_w).view(B, T, self.n_heads, self.d_head)
+            return inverse_rms(u, self.k_norm_eps).squeeze(-1).to(u.dtype).contiguous()
+        out = torch.empty((B, T, self.n_heads), device=c_kv.device, dtype=c_kv.dtype)
+        for start in range(0, T, chunk):
+            end = min(start + chunk, T)
+            u = F.linear(c_kv[:, start:end], self.w_uk_w).view(
+                B, end - start, self.n_heads, self.d_head
+            )
+            out[:, start:end].copy_(inverse_rms(u, self.k_norm_eps).squeeze(-1).to(u.dtype))
+        return out
 
     def init_cache(
         self,
@@ -331,7 +369,7 @@ class _FastMLABlock:
 
         c_buf[:, pos] = c_new
         cache["len"] = T
-        c_kv = c_buf[:, :T]  # contiguous [B, T, d_c]
+        c_kv = c_buf[:, :T]  # [B, T, d_c] (per-batch row-contiguous)
 
         if self.fixed_logn:
             q = q * max(1.0, math.log1p(T) / self.logn_ref_log)
@@ -342,29 +380,54 @@ class _FastMLABlock:
             q = q * scale
 
         if self.absorb_mla:
+            assert self.w_uk_gamma is not None and self.w_uv_heads_t is not None
             u_new = F.linear(c_new, self.w_uk_w).view(B, H, dh)
             s_new = inverse_rms(u_new, self.k_norm_eps).squeeze(-1).to(u_new.dtype)  # [B, H]
             s_buf = cache["s_buf"]
             s_buf[:, pos] = s_new
-            s_all = s_buf[:, :T]  # contiguous [B, T, H]
+            s_all = s_buf[:, :T]  # [B, T, H] (per-batch row-contiguous)
 
             q_scaled = q * self.inv_sqrt_dh
+            sm_dtype = torch.float64 if c_kv.dtype == torch.float64 else torch.float32
             if B == 1:
                 # Fast 2D/3D Metal/cuBLAS path (avoids 4D batched matmul overhead)
-                q_abs = torch.bmm(q_scaled.view(H, 1, dh), self.w_uk_gamma).squeeze(1)  # [H, d_c]
-                scores = F.linear(q_abs, c_kv[0]) * s_all[0].t()  # [H, T]
-                probs = F.softmax(scores, dim=-1, dtype=torch.float32).to(c_kv.dtype)
+                if c_kv.dtype == torch.float16:
+                    # Upcast absorbed query projection and dot product in FP32 to avoid 65504 overflow.
+                    with torch.autocast(device_type=c_kv.device.type, enabled=False):
+                        q_abs = torch.bmm(
+                            q_scaled.float().view(H, 1, dh), self.w_uk_gamma.float()
+                        ).squeeze(1)
+                        scores = F.linear(q_abs, c_kv[0].float()) * s_all[0].t().float()
+                else:
+                    q_abs = torch.bmm(q_scaled.view(H, 1, dh), self.w_uk_gamma).squeeze(1)  # [H, d_c]
+                    scores = F.linear(q_abs, c_kv[0]) * s_all[0].t()  # [H, T]
+                probs = F.softmax(scores, dim=-1, dtype=sm_dtype).to(c_kv.dtype)
                 o_c = torch.mm(probs, c_kv[0])  # [H, d_c]
                 o = torch.bmm(o_c.unsqueeze(1), self.w_uv_heads_t).reshape(1, D)
             else:
                 # Pure 3D bmm across heads/batch (avoids slow 4D broadcast GEMM on MPS/cuBLAS)
-                q_abs = (
-                    torch.bmm(q_scaled.transpose(0, 1).contiguous(), self.w_uk_gamma)
-                    .transpose(0, 1)
-                    .contiguous()
-                )
-                scores = torch.bmm(q_abs, c_kv.transpose(1, 2)) * s_all.transpose(1, 2)
-                probs = F.softmax(scores, dim=-1, dtype=torch.float32).to(c_kv.dtype)
+                if c_kv.dtype == torch.float16:
+                    with torch.autocast(device_type=c_kv.device.type, enabled=False):
+                        q_abs = (
+                            torch.bmm(
+                                q_scaled.float().transpose(0, 1).contiguous(),
+                                self.w_uk_gamma.float(),
+                            )
+                            .transpose(0, 1)
+                            .contiguous()
+                        )
+                        scores = (
+                            torch.bmm(q_abs, c_kv.transpose(1, 2).float())
+                            * s_all.transpose(1, 2).float()
+                        )
+                else:
+                    q_abs = (
+                        torch.bmm(q_scaled.transpose(0, 1).contiguous(), self.w_uk_gamma)
+                        .transpose(0, 1)
+                        .contiguous()
+                    )
+                    scores = torch.bmm(q_abs, c_kv.transpose(1, 2)) * s_all.transpose(1, 2)
+                probs = F.softmax(scores, dim=-1, dtype=sm_dtype).to(c_kv.dtype)
                 o_c = torch.bmm(probs, c_kv)
                 o = (
                     torch.bmm(o_c.transpose(0, 1).contiguous(), self.w_uv_heads_t)
@@ -392,7 +455,11 @@ class _FastMLABlock:
 
 
 class FastKDADecoder:
-    """Zero-retraining fused inference decoder for `KimiKDAHybrid` and `NEXUS7KDA`/`AnchorKDA`."""
+    """Zero-retraining fused inference decoder for `KimiKDAHybrid` and `NEXUS7KDA`/`AnchorKDA`.
+
+    Fused projection matrices are snapshotted at construction time; load weights,
+    move to target device/dtype, and set `fixed_logn` before wrapping a model.
+    """
 
     def __init__(
         self,
@@ -430,8 +497,11 @@ class FastKDADecoder:
         max_seq_len: Optional[int] = None,
     ) -> dict[str, Any]:
         """Allocate an empty fast decode state for decoding from position 0."""
-        empty_state = self.model.init_state(int(batch_size), self.tok_emb_w.device)
-        return self.init_state_from_prefill(empty_state, max_seq_len=max_seq_len)
+        bsz = int(batch_size)
+        empty_state = self.model.init_state(bsz, self.tok_emb_w.device)
+        return self.init_state_from_prefill(
+            empty_state, max_seq_len=max_seq_len, batch_size=bsz
+        )
 
     @torch.no_grad()
     def init_state_from_prefill(
@@ -439,12 +509,13 @@ class FastKDADecoder:
         prefill_state: dict[str, Any],
         *,
         max_seq_len: Optional[int] = None,
+        batch_size: Optional[int] = None,
     ) -> dict[str, Any]:
         """Convert a standard `model.forward_sequence(...)` or `model.init_state(...)` state into a fast decode state."""
         cap = int(max_seq_len if max_seq_len is not None else self.max_seq_len)
         dtype = self.tok_emb_w.dtype
         device = self.tok_emb_w.device
-        inferred_bsz = 1
+        inferred_bsz = int(batch_size) if batch_size is not None else 1
         for bt, st in zip(self.block_types, prefill_state["layers"]):
             if bt == "mla":
                 if st is not None:
@@ -503,6 +574,10 @@ class FastKDADecoder:
         state: dict[str, Any],
     ) -> tuple[torch.Tensor, dict[str, Any]]:
         """Run one decode step, mutating `state` in place for zero-allocation serving."""
+        if token.ndim != 1:
+            raise ValueError(
+                f"FastKDADecoder.step expects 1D token IDs [B], got shape {tuple(token.shape)}"
+            )
         x = F.embedding(token, self.tok_emb_w)
         x0 = x
         v0: Optional[torch.Tensor] = None

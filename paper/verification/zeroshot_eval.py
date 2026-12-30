@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gc
 import hashlib
 import json
@@ -98,7 +99,7 @@ def _score_continuation_batch(
     amp_ctx = (
         torch.amp.autocast(device_type=device.type, dtype=amp_dtype)
         if amp_dtype is not None
-        else torch.amp.autocast(device_type="cpu", enabled=False)
+        else contextlib.nullcontext()
     )
     hits_raw: list[int] = []
     hits_norm: list[int] = []
@@ -176,7 +177,7 @@ def eval_wikitext103(
     amp_ctx = (
         torch.amp.autocast(device_type=device.type, dtype=amp_dtype)
         if amp_dtype is not None
-        else torch.amp.autocast(device_type="cpu", enabled=False)
+        else contextlib.nullcontext()
     )
     n_chunks = (len(tokens) - 1) // seq_len
     arr = np.asarray(tokens[: n_chunks * seq_len + 1], dtype=np.int64)
@@ -278,7 +279,7 @@ def _score_winogrande(
     amp_ctx = (
         torch.amp.autocast(device_type=device.type, dtype=amp_dtype)
         if amp_dtype is not None
-        else torch.amp.autocast(device_type="cpu", enabled=False)
+        else contextlib.nullcontext()
     )
     hits: list[int] = []
     pad_id = enc.eot_token
@@ -345,6 +346,24 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     device = torch.device(args.device)
+    if device.type == "cuda" and not torch.cuda.is_available():
+        parser.exit(1, "CUDA requested (--device cuda) but no CUDA device is available.\n")
+    if device.type == "mps" and not (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()):
+        parser.exit(1, "MPS requested (--device mps) but no MPS device is available.\n")
+
+    verified_ckpts: dict[tuple[str, str], tuple[Path, str]] = {}
+    for pname, roles in PAIRS.items():
+        for role in ("kimi", "anchor"):
+            rel, expected_sha = roles[role]
+            ckpt_path = args.ckpt_root / rel
+            if not ckpt_path.is_file():
+                parser.exit(1, f"Missing required checkpoint for {pname} {role}: {ckpt_path}\n")
+            with ckpt_path.open("rb") as f:
+                actual_sha = hashlib.file_digest(f, "sha256").hexdigest()
+            if actual_sha != expected_sha:
+                parser.exit(1, f"SHA-256 mismatch for {pname} {role}: got {actual_sha}, expected {expected_sha}\n")
+            verified_ckpts[(pname, role)] = (ckpt_path, actual_sha)
+
     amp_dtype = {"fp32": None, "bf16": torch.bfloat16, "fp16": torch.float16}[args.dtype]
     enc = tiktoken.get_encoding("gpt2")
     print("[zeroshot] Loading standard benchmark splits...", flush=True)
@@ -365,12 +384,7 @@ def main(argv: list[str] | None = None) -> None:
         pair_raw: dict[str, Any] = {}
         pair_summary: dict[str, Any] = {}
         for role in ("kimi", "anchor"):
-            rel, expected_sha = roles[role]
-            ckpt_path = args.ckpt_root / rel
-            with ckpt_path.open("rb") as f:
-                actual_sha = hashlib.file_digest(f, "sha256").hexdigest()
-            if not (actual_sha == expected_sha):
-                raise ValueError(f"SHA-256 mismatch for {pname} {role}")
+            ckpt_path, actual_sha = verified_ckpts[(pname, role)]
             print(f"[zeroshot] Evaluating {pname} {role} ({actual_sha[:12]})...", flush=True)
             model, _ = _load_checkpoint_model(ckpt_path, device)
             raw, summ = evaluate_single_model_zeroshot(model, enc, benches, device, amp_dtype)

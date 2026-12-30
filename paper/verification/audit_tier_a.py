@@ -96,14 +96,49 @@ def verify(data):
                 for key, arm in arms.items():
                     if key != "full":
                         d = np.subtract(arm["per_span_bpb"], arms["full"]["per_span_bpb"])
-                        if not (abs(d.mean() - arm["delta_vs_full_bpb"]["mean_diff"]) < 5.01e-6):
+                        stats = arm["delta_vs_full_bpb"]
+                        if not (abs(d.mean() - stats["mean_diff"]) < 5.01e-6):
                             raise ValueError('Check failed: abs(d.mean() - arm["delta_vs_full_bpb"]["mean_diff"]) < 5.01e-6')
+                        if "t_stat" in stats and float(d.std(ddof=1)) > 0:
+                            expected_t = float(d.mean() / (d.std(ddof=1) / math.sqrt(len(d))))
+                            if abs(expected_t - stats["t_stat"]) > 0.05:
+                                raise ValueError(f"Check failed: t_stat mismatch for {key}: {expected_t} vs {stats['t_stat']}")
+        a4 = model.get("a4_attention_entropy")
+        if a4 is not None:
+            checked_a4 = 0
+            for cond in ("full", "disable_logn"):
+                for layer_rec in a4[cond].values():
+                    for pos_rec in layer_rec.values():
+                        if not isinstance(pos_rec, dict) or "mean_entropy" not in pos_rec or "per_span" not in pos_rec:
+                            raise ValueError("Missing mean_entropy or per_span in a4_attention_entropy")
+                        me = pos_rec["mean_entropy"]
+                        if not (math.isfinite(me) and me >= 0.0):
+                            raise ValueError(f"Invalid mean_entropy: {me}")
+                        head_vals = [
+                            float(x)
+                            for span in pos_rec["per_span"]
+                            for x in span["entropy_per_head"]
+                        ]
+                        if not head_vals or not all(math.isfinite(x) and x >= 0.0 for x in head_vals):
+                            raise ValueError("Invalid entropy_per_head value in a4_attention_entropy")
+                        if abs(me - float(np.mean(head_vals))) >= 5.01e-5:
+                            raise ValueError(
+                                f"a4 mean_entropy mismatch: {me} vs {float(np.mean(head_vals))}"
+                            )
+                        checked_a4 += 1
+            if checked_a4 == 0:
+                raise ValueError("Expected non-empty a4_attention_entropy records")
     print(f"Verified {count} span arrays, intervention deltas, in-range invariants and all four LAMBADA item vectors.")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("results", type=Path, nargs="?", default=Path(__file__).with_name("tier_a_results.json"))
+    default_results = Path(__file__).with_name("tier_a_results.json")
+    if not default_results.exists():
+        alt = Path(__file__).resolve().parents[1] / "results" / "tier_a_results.json"
+        if alt.exists():
+            default_results = alt
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("results", type=Path, nargs="?", default=default_results)
     args = parser.parse_args()
     data = json.loads(args.results.read_text())
     source = Path(__file__).with_name("tier_a_causal_suite.py")

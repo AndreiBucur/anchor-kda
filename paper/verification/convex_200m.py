@@ -204,8 +204,35 @@ def verify(path: Path = OUT_PATH) -> dict[str, Any]:
         if not (row["v0_mechanism"]["deeper_mean"]["gate_rawcos_corr"] > 0.0):
             raise ValueError('Check failed: row["v0_mechanism"]["deeper_mean"]["gate_rawcos_corr"] > 0.0')
     m = d["three_seed_mean"]
-    if not (abs(m["full_mean"] - np.mean([d["seeds"][sd]["hold200"]["full_mean"] for sd in ("42", "137", "2026")])) < 2e-6):
-        raise ValueError('Check failed: abs(m["full_mean"] - np.mean([d["seeds"][sd]["hold200"]["full_mean"] for sd in ("42", "137", "2026")])) < 2e-6')
+    for k in ("full_code", "full_eng", "full_mean", "clean_code", "clean_eng", "clean_mean"):
+        exp = float(np.mean([d["seeds"][sd]["hold200"][k] for sd in ("42", "137", "2026")]))
+        if abs(m[k] - exp) >= 2e-6:
+            raise ValueError(f"three_seed_mean.{k} mismatch: {m[k]} vs {exp}")
+    base_full = optb["main_200m_3seed"]["baseline"]["mean_3seed"]
+    signed_full = optb["main_200m_3seed"]["signed"]["mean_3seed"]
+    if abs(m["full_delta_vs_base"] - (m["full_mean"] - base_full)) >= 2e-6:
+        raise ValueError("three_seed_mean.full_delta_vs_base mismatch")
+    if abs(m["full_signed_minus_convex"] - (signed_full - m["full_mean"])) >= 2e-6:
+        raise ValueError("three_seed_mean.full_signed_minus_convex mismatch")
+    exp_share = round(100.0 * (base_full - m["full_mean"]) / (base_full - signed_full), 2)
+    if abs(m["full_share_of_signed_pct"] - exp_share) >= 0.02:
+        raise ValueError("three_seed_mean.full_share_of_signed_pct mismatch")
+    for dom, key in (("code", "code_16k"), ("eng", "eng_16k")):
+        exp16 = float(
+            np.mean(
+                [d["seeds"][sd]["clean_single_doc_16k"]["ssmax_1.0"][dom]["by_len"]["16384"] for sd in ("42", "137", "2026")]
+            )
+        )
+        if abs(m["clean_single_doc_16k_ssmax"][key] - exp16) >= 2e-6:
+            raise ValueError(f"three_seed_mean.clean_single_doc_16k_ssmax.{key} mismatch")
+    for k in ("v0_rms", "v0_eff_rank", "v0_token_cos"):
+        exp = float(np.mean([d["seeds"][sd]["v0_mechanism"][k] for sd in ("42", "137", "2026")]))
+        if abs(m["v0_mechanism"][k] - exp) >= 1e-5:
+            raise ValueError(f"three_seed_mean.v0_mechanism.{k} mismatch")
+    for dk in m["v0_mechanism"]["deeper_mean"]:
+        exp = float(np.mean([d["seeds"][sd]["v0_mechanism"]["deeper_mean"][dk] for sd in ("42", "137", "2026")]))
+        if abs(m["v0_mechanism"]["deeper_mean"][dk] - exp) >= 1e-5:
+            raise ValueError(f"three_seed_mean.v0_mechanism.deeper_mean.{dk} mismatch")
     print(f"[PASS] Verified {path}")
     return d
 

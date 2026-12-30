@@ -1,12 +1,14 @@
 """One prefill and one cached decode step, using random weights."""
 
+import argparse
 import torch
 
 from anchor_kda import FastKDADecoder, create_model
 
 
 @torch.inference_mode()
-def main():
+def main(argv=None):
+    argparse.ArgumentParser(description=__doc__).parse_args(argv)
     model = create_model(size="68m", variant="signed", seed=42).eval()
     tokens = torch.arange(16)[None, :]
     decoder = FastKDADecoder(model, max_seq_len=64, absorb_mla=True)

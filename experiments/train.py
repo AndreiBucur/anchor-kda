@@ -12,7 +12,7 @@ from anchor_kda.cuda import get_triton_status, run_triton_selftest
 
 from .backbone import MemmapTokenStream
 from .evaluate import Fresh
-from .training import ARMS, RECIPE, train
+from .training import ARMS, RECIPE, _check_resume_fields, train
 
 HERE = Path(__file__).resolve().parent
 
@@ -95,13 +95,6 @@ def run(args):
         raise RuntimeError("FLA KDA backward preflight failed")
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
-    data = args.data / "data/train.bin"
-    reference = json.loads((HERE.parent / "paper/results/overlap_audit_exact.json").read_text())[
-        "meta"
-    ]
-    inputs = verify_inputs(args.data, reference, args.allow_different_data)
-    evaluator = Fresh(args.data / "hold200", thorough=() if args.switch else RECIPE["thorough"])
-    stream = MemmapTokenStream(str(data), 50304)
     root = args.out
     control = None
     source = args.resume
@@ -110,16 +103,28 @@ def run(args):
     if args.switch:
         source = root / tag / f"snapshot{args.snapshot}.pt"
         log = root / tag / "progress.jsonl"
+        if not log.is_file():
+            raise FileNotFoundError(log)
         control = {r["step"]: r for r in map(json.loads, log.read_text().splitlines())}
         if not {args.snapshot + 1, stop}.issubset(control):
             raise ValueError("Complete the uninterrupted arm including both control records first")
         root = root / f"switch_{args.snapshot}_{args.switch}"
-    if source and not source.is_file():
-        raise FileNotFoundError(source)
+    if source:
+        if not source.is_file():
+            raise FileNotFoundError(source)
+        # Validate full checkpoint fields before hashing multi-GB inputs or creating output dirs.
+        _check_resume_fields(torch.load(source, map_location="cpu", weights_only=True), False)
     if (root / tag).exists():
         raise FileExistsError(
             f"Use a fresh output directory to preserve previous runs: {root / tag}"
         )
+    data = args.data / "data/train.bin"
+    reference = json.loads((HERE.parent / "paper/results/overlap_audit_exact.json").read_text())[
+        "meta"
+    ]
+    inputs = verify_inputs(args.data, reference, args.allow_different_data)
+    evaluator = Fresh(args.data / "hold200", thorough=() if args.switch else RECIPE["thorough"])
+    stream = MemmapTokenStream(str(data), 50304)
     root.mkdir(exist_ok=True, parents=True)
     train(
         tag,
@@ -170,7 +175,10 @@ def main():
         parser.error("--snapshot and --switch must be used together")
     if args.switch and (args.resume or args.initial_rule or args.full_schedule):
         parser.error("--switch uses its own snapshot and 153-update horizon")
-    run(args)
+    try:
+        run(args)
+    except (ValueError, RuntimeError, FileNotFoundError, FileExistsError) as exc:
+        parser.exit(1, f"Error: {exc}\n")
 
 
 if __name__ == "__main__":

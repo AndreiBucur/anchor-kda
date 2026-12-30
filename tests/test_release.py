@@ -38,12 +38,33 @@ def test_minimal_example():
     torch.testing.assert_close(signed[1] - detached[1], torch.full_like(signed[1], -0.5))
 
 
+def _markdown_anchors(text: str) -> set[str]:
+    anchors: set[str] = set()
+    counts: dict[str, int] = {}
+    for line in text.splitlines():
+        m = re.match(r"^#{1,6}\s+(.*)$", line)
+        if not m:
+            continue
+        slug = re.sub(r"[^\w\s-]", "", m.group(1).strip().lower())
+        slug = re.sub(r"\s+", "-", slug)
+        idx = counts.get(slug, 0)
+        counts[slug] = idx + 1
+        anchors.add(slug if idx == 0 else f"{slug}-{idx}")
+    return anchors
+
+
 def test_document_links():
     for path in ROOT.rglob("*.md"):
         if any(part.startswith(".") for part in path.relative_to(ROOT).parts):
             continue
-        for href in re.findall(r"\]\(([^):]+)\)", path.read_text()):
-            assert (path.parent / href.split("#")[0]).exists(), (path, href)
+        for href in re.findall(r"\]\(([^)]+)\)", path.read_text()):
+            if href.startswith(("http://", "https://", "mailto:")):
+                continue
+            target_part, _, fragment = href.partition("#")
+            target = (path.parent / target_part) if target_part else path
+            assert target.exists(), (path, href)
+            if fragment and target.is_file() and target.suffix == ".md":
+                assert fragment in _markdown_anchors(target.read_text()), (path, href)
 
 
 def test_l4_benchmark_matches_trials():

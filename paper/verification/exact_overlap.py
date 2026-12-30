@@ -43,7 +43,7 @@ def _tokens(x: np.ndarray) -> np.ndarray:
 
 def match_offsets(train: np.ndarray, rows: Sequence[np.ndarray], width: int = 129) -> list[np.ndarray]:
     """Earliest reference offset (-1 if absent) for each valid start in each row."""
-    if not isinstance(width, int) or width <= 0:
+    if isinstance(width, bool) or not isinstance(width, int) or width <= 0:
         raise ValueError("Window width must be a positive integer")
     train = _tokens(train)
     rows = [_tokens(row) for row in rows]

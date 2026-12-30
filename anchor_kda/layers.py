@@ -14,6 +14,7 @@ from anchor_kda.core import (
     BaseArchitecture,
     RMSNorm,
     _middle_hybrid_attn_indices,
+    l2_normalize,
     masked_ce_loss,
 )
 from anchor_kda.kda import fast_chunkwise_kda
@@ -35,6 +36,10 @@ class LogNMLABlock(nn.Module):
         ffn_mult: float = 8.0 / 3.0,
     ):
         super().__init__()
+        if n_heads <= 0 or d_model % n_heads != 0:
+            raise ValueError(f"d_model ({d_model}) must be divisible by positive n_heads ({n_heads})")
+        if logn_ref_len <= 0:
+            raise ValueError(f"logn_ref_len must be positive, got {logn_ref_len}")
         self.d_model = d_model
         self.n_heads = n_heads
         self.d_head = d_model // n_heads
@@ -90,7 +95,8 @@ class LogNMLABlock(nn.Module):
 
         q = self.q_norm(self.w_q(h).view(B, L, H, dh)).transpose(1, 2)
         if self.use_logn_mla or self.fixed_logn:
-            pos = torch.arange(1, L + 1, device=x.device, dtype=torch.float32).view(1, 1, L, 1)
+            pos_dtype = torch.float64 if q.dtype == torch.float64 else torch.float32
+            pos = torch.arange(1, L + 1, device=x.device, dtype=pos_dtype).view(1, 1, L, 1)
             q = self._apply_logn(q, pos)
 
         c_kv = self.norm_kv(self.w_dkv(h))
@@ -123,11 +129,16 @@ class LogNMLABlock(nn.Module):
 
         q = self.q_norm(self.w_q(h).view(B, 1, H, dh)).transpose(1, 2)
         c_new = self.norm_kv(self.w_dkv(h))
-        c_kv = c_new if kv_cache is None else torch.cat([kv_cache, c_new], dim=1)
+        c_kv = (
+            c_new
+            if kv_cache is None
+            else torch.cat([kv_cache.to(c_new.dtype), c_new], dim=1)
+        )
         T = c_kv.size(1)
 
         if self.use_logn_mla or self.fixed_logn:
-            pos = torch.tensor(float(T), device=x.device, dtype=torch.float32).view(1, 1, 1, 1)
+            pos_dtype = torch.float64 if q.dtype == torch.float64 else torch.float32
+            pos = torch.tensor(float(T), device=x.device, dtype=pos_dtype).view(1, 1, 1, 1)
             q = self._apply_logn(q, pos)
 
         k = self.k_norm(self.w_uk(c_kv).view(B, T, H, dh)).transpose(1, 2)
@@ -166,6 +177,8 @@ class NEXUS7KDABlock(nn.Module):
         self.n_heads = n_heads
         self.d_k = d_k
         self.d_v = d_v
+        if chunk_size <= 0:
+            raise ValueError(f"chunk_size must be positive, got {chunk_size}")
         self.chunk_size = chunk_size
         self.use_novelty = use_novelty
         self.use_novelty_alpha = use_novelty_alpha
@@ -238,12 +251,12 @@ class NEXUS7KDABlock(nn.Module):
         if self.gate_kind == "static":
             return self.static_gate.tanh().expand(*h.shape[:-1], self.n_heads)
         z = self.gates_proj_v0(h)
-        # Explicit right derivative at zero (u >= 0) so a zero-initialized gate can open on all PyTorch versions.
+        # Explicit right derivative at zero (u < 0 -> 0 else u) so zero-init opens while NaNs propagate.
         if self.gate_kind == "half_tanh":
             u = torch.tanh(z)
-            return torch.where(u >= 0.0, u, torch.zeros_like(u))
+            return torch.where(u < 0.0, torch.zeros_like(u), u)
         if self.gate_kind == "rectified":
-            return torch.where(z >= 0.0, z, torch.zeros_like(z))
+            return torch.where(z < 0.0, torch.zeros_like(z), z)
         return torch.sigmoid(z) if self.gate_kind in {"positive", "convex"} else torch.tanh(z)
 
     def init_state(
@@ -281,6 +294,8 @@ class NEXUS7KDABlock(nn.Module):
         torch.Tensor, tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]], torch.Tensor
     ]:
         B, L, _ = x.shape
+        if L == 0:
+            raise ValueError("Expected at least one token")
         H = self.n_heads
         S, conv_buf, k_prev_init = state
         if self.use_x0_skip and x0 is not None:
@@ -293,8 +308,8 @@ class NEXUS7KDABlock(nn.Module):
         qkv, new_conv_buf = fast_causal_conv4(qkv_raw, conv_buf, self.conv_w, self.conv_b)
 
         q, k, v_raw = torch.split(qkv, [self.k_total, self.k_total, self.v_total], dim=-1)
-        q = F.normalize(q.view(B, L, H, self.d_k), dim=-1, eps=1e-6).transpose(1, 2)
-        k = F.normalize(k.view(B, L, H, self.d_k), dim=-1, eps=1e-6).transpose(1, 2)
+        q = l2_normalize(q.view(B, L, H, self.d_k), eps=1e-6).transpose(1, 2)
+        k = l2_normalize(k.view(B, L, H, self.d_k), eps=1e-6).transpose(1, 2)
         v_raw = v_raw.view(B, L, H, self.d_v).transpose(1, 2)
 
         if self.use_gated_v0 and v0 is not None:
@@ -373,8 +388,8 @@ class NEXUS7KDABlock(nn.Module):
         new_conv_buf = win[:, :, 1:]
 
         q, k, v_raw = torch.split(qkv, [self.k_total, self.k_total, self.v_total], dim=-1)
-        q = F.normalize(q.view(B, H, self.d_k), dim=-1, eps=1e-6)
-        k = F.normalize(k.view(B, H, self.d_k), dim=-1, eps=1e-6)
+        q = l2_normalize(q.view(B, H, self.d_k), eps=1e-6)
+        k = l2_normalize(k.view(B, H, self.d_k), eps=1e-6)
         v_raw = v_raw.view(B, H, self.d_v)
 
         if self.use_gated_v0 and v0 is not None:
@@ -407,20 +422,33 @@ class NEXUS7KDABlock(nn.Module):
         else:
             k_prev_new = None
 
-        alpha = (
-            torch.sigmoid(alpha_logit).clamp(min=1e-4, max=1.0 - 1e-6).unsqueeze(-1)
-        )  # [B, H, d_k, 1]
         beta = (
             (2.0 * torch.sigmoid(beta_logit)) if self.use_householder else torch.sigmoid(beta_logit)
         ).unsqueeze(-1)
 
-        if S.dtype != v.dtype:
-            S = S.to(v.dtype)
-        S_dec = alpha * S
-        v_old = torch.einsum("bhkd,bhk->bhd", S_dec, k)
-        S_new = S_dec + torch.einsum("bhk,bhd->bhkd", k, beta * (v - v_old))
-
-        o = torch.einsum("bhkd,bhk->bhd", S_new, q)
+        orig_dtype = v.dtype
+        if orig_dtype in (torch.float16, torch.bfloat16):
+            with torch.autocast(device_type=v.device.type, enabled=False):
+                alpha = (
+                    torch.sigmoid(alpha_logit.float()).clamp(min=1e-4, max=1.0 - 1e-6).unsqueeze(-1)
+                )
+                S_dec = alpha * S.float()
+                kf, vf, qf, bf = k.float(), v.float(), q.float(), beta.float()
+                v_old = torch.einsum("bhkd,bhk->bhd", S_dec, kf)
+                S_new_f = S_dec + torch.einsum("bhk,bhd->bhkd", kf, bf * (vf - v_old))
+                o = torch.einsum("bhkd,bhk->bhd", S_new_f, qf).to(orig_dtype)
+                S_new = S_new_f.to(orig_dtype)
+        else:
+            with torch.autocast(device_type=v.device.type, enabled=False):
+                alpha = (
+                    torch.sigmoid(alpha_logit).clamp(min=1e-4, max=1.0 - 1e-6).unsqueeze(-1)
+                )  # [B, H, d_k, 1]
+                if S.dtype != v.dtype:
+                    S = S.to(v.dtype)
+                S_dec = alpha * S
+                v_old = torch.einsum("bhkd,bhk->bhd", S_dec, k)
+                S_new = S_dec + torch.einsum("bhk,bhd->bhkd", k, beta * (v - v_old))
+                o = torch.einsum("bhkd,bhk->bhd", S_new, q)
         o = self.head_norm(o).reshape(B, self.v_total) * torch.sigmoid(self.g_out(h))
         x = x + self.out_proj(o)
 

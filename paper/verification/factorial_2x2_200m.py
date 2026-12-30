@@ -349,19 +349,34 @@ def verify(path: Path = OUT_PATH) -> dict[str, Any]:
                 raise ValueError('Check failed: s["clean_single_doc_16k_contrasts"][dom]["signed_fixed_minus_base_fixed_16k"]["mean_diff"] < 0.0')
     # Verify 3-seed means match seed averages
     for arm in ARMS:
-        exp = float(np.mean([d["seeds"][sd]["hold200"][arm]["full_mean"] for sd in ("42", "137", "2026")]))
-        if not (abs(d["hold200"][arm]["full_mean"] - exp) < 2e-6):
-            raise ValueError('Check failed: abs(d["hold200"][arm]["full_mean"] - exp) < 2e-6')
+        for k in ("full_code", "full_eng", "full_mean", "clean_code", "clean_eng", "clean_mean"):
+            exp = float(np.mean([d["seeds"][sd]["hold200"][arm][k] for sd in ("42", "137", "2026")]))
+            if abs(d["hold200"][arm][k] - exp) >= 2e-6:
+                raise ValueError(f"hold200.{arm}.{k} mismatch: {d['hold200'][arm][k]} vs {exp}")
         for mode in ("native", "ssmax_1.0"):
             for dom in ("code", "eng"):
-                exp16 = float(
-                    np.mean(
-                        [d["seeds"][sd]["clean_single_doc_16k"][arm][mode][dom]["by_len"]["16384"] for sd in ("42", "137", "2026")]
+                for L in ("1024", "4096", "8192", "16384"):
+                    exp_l = float(
+                        np.mean(
+                            [d["seeds"][sd]["clean_single_doc_16k"][arm][mode][dom]["by_len"][L] for sd in ("42", "137", "2026")]
+                        )
                     )
-                )
-                if not (abs(d["clean_single_doc_16k"][arm][mode][dom]["by_len"]["16384"] - exp16) < 2e-6):
-                    raise ValueError('Check failed: abs(d["clean_single_doc_16k"][arm][mode][dom]["by_len"]["16384"] - exp16) < 2e-6')
-    if not (abs(d["hold200_additivity"]["interaction_both_minus_sum"]) < 1e-3):
+                    if abs(d["clean_single_doc_16k"][arm][mode][dom]["by_len"][L] - exp_l) >= 2e-6:
+                        raise ValueError(f"clean_single_doc_16k.{arm}.{mode}.{dom}.{L} mismatch")
+                sec = d["clean_single_doc_16k"][arm][mode][dom]
+                if abs(sec["drift_1k_to_16k"] - (sec["by_len"]["16384"] - sec["by_len"]["1024"])) >= 2e-6:
+                    raise ValueError(f"drift_1k_to_16k mismatch for {arm}.{mode}.{dom}")
+    add = d["hold200_additivity"]
+    dm_logn = d["hold200"]["logn"]["full_mean"] - d["hold200"]["base"]["full_mean"]
+    dm_signed = d["hold200"]["signed"]["full_mean"] - d["hold200"]["base"]["full_mean"]
+    dm_both = d["hold200"]["signed_logn"]["full_mean"] - d["hold200"]["base"]["full_mean"]
+    if abs(add["delta_logn"] - dm_logn) >= 2e-6 or abs(add["delta_signed"] - dm_signed) >= 2e-6:
+        raise ValueError("hold200_additivity main effects mismatch")
+    if abs(add["delta_both"] - dm_both) >= 2e-6:
+        raise ValueError("hold200_additivity delta_both mismatch")
+    if abs(add["interaction_both_minus_sum"] - (dm_both - (dm_logn + dm_signed))) >= 2e-6:
+        raise ValueError("hold200_additivity interaction mismatch")
+    if abs(add["interaction_both_minus_sum"]) >= 1e-3:
         raise ValueError('Check failed: abs(d["hold200_additivity"]["interaction_both_minus_sum"]) < 1e-3')
     print(f"[PASS] Verified {path}")
     return d

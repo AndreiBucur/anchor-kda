@@ -20,6 +20,7 @@ Offline verification of committed outputs:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gc
 import hashlib
 import io
@@ -172,7 +173,7 @@ def load_200m_arm(
     if str(src).endswith(".zst"):
         h = hashlib.sha256()
         buf = io.BytesIO()
-        with subprocess.Popen(["zstd", "-qdc", str(src)], stdout=subprocess.PIPE) as proc:
+        with subprocess.Popen(["zstd", "-qdc", "--", str(src)], stdout=subprocess.PIPE) as proc:
             if not (proc.stdout is not None):
                 raise ValueError('Check failed: proc.stdout is not None')
             while chunk := proc.stdout.read(4 << 20):
@@ -181,22 +182,23 @@ def load_200m_arm(
             if proc.wait() != 0:
                 raise RuntimeError(f"zstd decompression failed for {src}")
         raw_sha = h.hexdigest()
+        if raw_sha != expected_sha:
+            raise ValueError(f"SHA-256 mismatch for {tag}: got {raw_sha}, expected {expected_sha}")
         buf.seek(0)
         ck = torch.load(buf, map_location="cpu", weights_only=True)
     else:
         raw_sha = _sha256_file(src)
+        if raw_sha != expected_sha:
+            raise ValueError(f"SHA-256 mismatch for {tag}: got {raw_sha}, expected {expected_sha}")
         ck = torch.load(src, map_location="cpu", weights_only=True)
 
-    source_sha = ck.get("source_decompressed_sha256", raw_sha)
-    if source_sha != expected_sha:
-        raise ValueError(f"SHA-256 mismatch for {tag}: got {source_sha}, expected {expected_sha}")
     if ck["variant"] != variant or int(ck["seed"]) != seed:
         raise ValueError(f"Metadata mismatch for {tag}: {ck['variant']} s{ck['seed']}")
 
     model, _, _ = matched_model(variant, seed, dict(PRESETS["50m"], vocab_size=50304), False)
     model.load_state_dict(ck["model"], strict=True)
     del ck
-    return model.to(device=device, dtype=torch.float32).eval(), source_sha
+    return model.to(device=device, dtype=torch.float32).eval(), raw_sha
 
 
 @torch.no_grad()
@@ -219,7 +221,7 @@ def eval_niah_with_vectors(
     amp_ctx = (
         torch.amp.autocast(device_type=device.type, dtype=amp_dtype)
         if amp_dtype is not None
-        else torch.amp.autocast(device_type="cpu", enabled=False)
+        else contextlib.nullcontext()
     )
     out: dict[str, Any] = {}
     for L in eval_lens:
@@ -647,6 +649,8 @@ def main(argv: list[str] | None = None) -> None:
 
     device = torch.device(args.device)
     if device.type == "cuda":
+        if not torch.cuda.is_available():
+            parser.exit(1, "CUDA requested (--device cuda) but no CUDA device is available.\n")
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
     amp_map = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": None}

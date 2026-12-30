@@ -72,7 +72,12 @@ def try_fla_chunk_kda(
     raises an error instead of silently swallowing it.
     """
     global _WARNED_FLA_KDA
-    if not (HAS_FLA_KDA and q.is_cuda and _FLA_CHUNK_KDA is not None):
+    if not (
+        HAS_FLA_KDA
+        and q.is_cuda
+        and _FLA_CHUNK_KDA is not None
+        and torch.float64 not in (q.dtype, k.dtype, v.dtype)
+    ):
         return None
 
     orig_dtype = v.dtype
@@ -100,8 +105,11 @@ def try_fla_chunk_kda(
             kwargs["use_qk_l2norm_in_kernel"] = False
         if "use_gate_in_kernel" in _FLA_KDA_PARAMS:
             kwargs["use_gate_in_kernel"] = False
-        o_fla, s_fla = _FLA_CHUNK_KDA(**kwargs)
-        return o_fla.transpose(1, 2).to(orig_dtype), s_fla.to(orig_dtype)
+        with torch.cuda.device(q.device):
+            o_fla, s_fla = _FLA_CHUNK_KDA(**kwargs)
+        return o_fla.transpose(1, 2).contiguous().to(orig_dtype), s_fla.to(orig_dtype)
+    except torch.OutOfMemoryError:
+        raise
     except Exception as exc:
         if not _WARNED_FLA_KDA:
             _WARNED_FLA_KDA = True
@@ -118,6 +126,22 @@ def try_fla_chunk_kda(
 def _check_gradient(tensor: torch.Tensor, label: str) -> None:
     if tensor.grad is None or not torch.isfinite(tensor.grad).all():
         raise RuntimeError(f"Missing or non-finite gradient for {label}")
+    if float(tensor.grad.abs().max().item()) == 0.0:
+        raise RuntimeError(f"Zero gradient for {label}")
+
+
+def _check_parity(actual: torch.Tensor, ref: torch.Tensor, label: str, atol: float) -> float:
+    if actual.shape != ref.shape:
+        raise RuntimeError(
+            f"Shape mismatch for {label}: got {tuple(actual.shape)}, expected {tuple(ref.shape)}"
+        )
+    actual_f = actual.detach().float().cpu()
+    if not torch.isfinite(actual_f).all():
+        raise RuntimeError(f"Non-finite output for {label}")
+    err = float((actual_f - ref.detach().float().cpu()).abs().max().item())
+    if err > atol:
+        raise RuntimeError(f"Parity check failed for {label}: max_err={err:.4e} > {atol:.4e}")
+    return err
 
 
 def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]:
@@ -138,7 +162,7 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
         v = torch.randn(B, H, L, dv, device=device)
         a = torch.sigmoid(torch.randn(B, H, L, dk, device=device) + 2.5)
         b = torch.sigmoid(torch.randn(B, H, L, device=device) - 0.5)
-        S0 = torch.zeros(B, H, dk, dv, device=device)
+        S0 = torch.randn(B, H, dk, dv, device=device) * 0.1
 
         result = try_fla_chunk_kda(q, k, v, a, b, S0)
         if result is None:
@@ -147,10 +171,6 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
         o_ref, s_ref = fast_chunkwise_kda(
             q.cpu(), k.cpu(), v.cpu(), a.cpu(), b.cpu(), S0.cpu(), chunk_size=16
         )
-        out["kda_fla_parity"] = {
-            "fwd_out_max_err": float((o_fla.cpu() - o_ref).abs().max().item()),
-            "fwd_state_max_err": float((s_fla.cpu() - s_ref).abs().max().item()),
-        }
 
         # Also test exact autocast mixed-dtype training case (fp32 q/k + bf16 v) with Householder beta in (0, 2) & backward!
         q_m = q.detach().clone().requires_grad_(True)
@@ -158,19 +178,31 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
         v_m = v.detach().to(torch.bfloat16).clone().requires_grad_(True)
         a_m = a.detach().clone().requires_grad_(True)
         b_hh = (2.0 * b).detach().clone().requires_grad_(True)
-        res_bf16 = try_fla_chunk_kda(q_m, k_m, v_m, a_m, b_hh, S0)
+        S0_m = S0.detach().clone().requires_grad_(True)
+        res_bf16 = try_fla_chunk_kda(q_m, k_m, v_m, a_m, b_hh, S0_m)
         if res_bf16 is None:
             raise RuntimeError("FLA chunk_kda failed on mixed fp32/bf16 inputs")
+        (res_bf16[0].float().sum() + res_bf16[1].float().sum()).backward()
+        _check_gradient(q_m, "KDA query")
+        _check_gradient(k_m, "KDA key")
+        _check_gradient(v_m, "KDA value")
+        _check_gradient(a_m, "KDA decay")
+        _check_gradient(b_hh, "KDA write rate")
+        _check_gradient(S0_m, "KDA initial state")
+
         o_hh_ref, s_hh_ref = fast_chunkwise_kda(
             q.cpu(), k.cpu(), v.cpu(), a.cpu(), (2.0 * b).cpu(), S0.cpu(), chunk_size=16
         )
-        out["kda_fla_householder_parity"] = {
-            "fwd_out_max_err": float((res_bf16[0].float().cpu() - o_hh_ref).abs().max().item()),
-            "fwd_state_max_err": float((res_bf16[1].float().cpu() - s_hh_ref).abs().max().item()),
+        out["kda_fla_parity"] = {
+            "fwd_out_max_err": _check_parity(o_fla, o_ref, "KDA fp32 output", 1e-3),
+            "fwd_state_max_err": _check_parity(s_fla, s_ref, "KDA fp32 state", 1e-3),
         }
-        (res_bf16[0].float().sum() + res_bf16[1].float().sum()).backward()
-        _check_gradient(q_m, "KDA query")
-        _check_gradient(v_m, "KDA value")
+        out["kda_fla_householder_parity"] = {
+            "fwd_out_max_err": _check_parity(res_bf16[0], o_hh_ref, "KDA Householder output", 0.15),
+            "fwd_state_max_err": _check_parity(
+                res_bf16[1], s_hh_ref, "KDA Householder state", 0.15
+            ),
+        }
         out["kda_fla_bf16_bwd_ok"] = True
 
     if status["fla_chunk_gdr_active"]:
@@ -188,11 +220,15 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
         vg = torch.randn(B, H, L, dv, device=device, dtype=torch.bfloat16, requires_grad=True)
         ag = torch.sigmoid(torch.randn(B, H, L, device=device) + 2.5).detach().requires_grad_(True)
         bg = torch.sigmoid(torch.randn(B, H, L, device=device) - 0.5).detach().requires_grad_(True)
-        Sg = torch.zeros(B, H, dk, dv, device=device)
+        Sg = (torch.randn(B, H, dk, dv, device=device) * 0.1).detach().requires_grad_(True)
         og, sg_out = fast_chunkwise_deltanet(qg, kg, vg, ag, bg, Sg, chunk_size=64)
         (og.float().sum() + sg_out.float().sum()).backward()
         _check_gradient(qg, "GDN query")
+        _check_gradient(kg, "GDN key")
         _check_gradient(vg, "GDN value")
+        _check_gradient(ag, "GDN decay")
+        _check_gradient(bg, "GDN write rate")
+        _check_gradient(Sg, "GDN initial state")
 
         # Verify FLA chunk_gated_delta_rule Householder beta in (0, 2) matches pure-PyTorch CPU reference!
         qg_h = qg.detach().clone().requires_grad_(True)
@@ -200,23 +236,28 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
         vg_h = vg.detach().clone().requires_grad_(True)
         ag_h = ag.detach().clone().requires_grad_(True)
         bg_hh = (2.0 * bg.detach()).clone().requires_grad_(True)
-        og_hh, sg_hh = fast_chunkwise_deltanet(qg_h, kg_h, vg_h, ag_h, bg_hh, Sg, chunk_size=64)
+        Sg_h = Sg.detach().clone().requires_grad_(True)
+        og_hh, sg_hh = fast_chunkwise_deltanet(qg_h, kg_h, vg_h, ag_h, bg_hh, Sg_h, chunk_size=64)
+        (og_hh.float().sum() + sg_hh.float().sum()).backward()
+        _check_gradient(qg_h, "Householder GDN query")
+        _check_gradient(kg_h, "Householder GDN key")
+        _check_gradient(vg_h, "Householder GDN value")
+        _check_gradient(ag_h, "Householder GDN decay")
+        _check_gradient(bg_hh, "Householder GDN write rate")
+        _check_gradient(Sg_h, "Householder GDN initial state")
         og_hh_ref, sg_hh_ref = fast_chunkwise_deltanet(
             qg.detach().cpu(),
             kg.detach().cpu(),
             vg.detach().float().cpu(),
             ag.detach().cpu(),
             (2.0 * bg.detach()).cpu(),
-            Sg.cpu(),
+            Sg.detach().cpu(),
             chunk_size=16,
         )
         out["gdr_fla_householder_parity"] = {
-            "fwd_out_max_err": float((og_hh.float().cpu() - og_hh_ref).abs().max().item()),
-            "fwd_state_max_err": float((sg_hh.float().cpu() - sg_hh_ref).abs().max().item()),
+            "fwd_out_max_err": _check_parity(og_hh, og_hh_ref, "GDN Householder output", 0.15),
+            "fwd_state_max_err": _check_parity(sg_hh, sg_hh_ref, "GDN Householder state", 0.15),
         }
-        (og_hh.float().sum() + sg_hh.float().sum()).backward()
-        _check_gradient(qg_h, "Householder GDN query")
-        _check_gradient(vg_h, "Householder GDN value")
         out["gdr_fla_householder_bf16_bwd_ok"] = True
 
         # Also verify full QwenGDNBlock & AnchorGDNBlock (Householder beta in (0,2) + gated v_0) bf16 forward+backward!
@@ -237,7 +278,7 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
             v0b = (
                 torch.randn(2, 4, 128, 32, device=device, dtype=torch.bfloat16) if use_v0 else None
             )
-            with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16):
+            with torch.amp.autocast(device_type=device.type, dtype=torch.bfloat16):
                 yb, _ = blk.forward_parallel(xb, blk.init_state(2, device), v0=v0b)
                 loss_b = yb.float().pow(2).mean()
             loss_b.backward()
@@ -245,7 +286,8 @@ def run_triton_selftest(device: Optional[torch.device] = None) -> dict[str, Any]
                 raise RuntimeError(f"Non-finite loss for {tag}")
             _check_gradient(xb, f"{tag} input")
             for pn, pp in blk.named_parameters():
-                _check_gradient(pp, f"{tag} {pn}")
+                if pp.grad is None or not torch.isfinite(pp.grad).all():
+                    raise RuntimeError(f"Missing or non-finite gradient for {tag} {pn}")
             out[tag] = True
         out["gdr_fla_bf16_bwd_ok"] = True
     return out
